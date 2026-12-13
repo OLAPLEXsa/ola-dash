@@ -184,5 +184,202 @@ window.SECTIONS = (function () {
     }
   };
 
-  return { "out-of-stocks": stock, "product-guide": guide, "bond-games": games, "event-dates": events };
+  /* ---------- 6. Order Form & Price List ---------- */
+  const R = v => v == null ? "" : "R" + Number(v).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  const cart = new Map();                      // code -> quantity; lives only while this page is open
+  const who = { contact: "", account: "", how: "Delivery", note: "" };
+  const GROUPS = { pro: "Professional", retail: "Retail", kits: "Kits and sets" };
+  const order = {
+    title: "Order Form & Price List",
+    async render(el, h) {
+      const [j, s] = await Promise.all([h.json("data/order.json"), h.json("data/stock.json")]);
+      if (!j || !j.products || !j.products.length) return h.failed(el);
+      const P = j.products, byCode = Object.fromEntries(P.map(p => [p.code, p]));
+      const st = {}; ((s && s.items) || []).forEach(i => { if (i.status === "out" || i.status === "low") st[i.code] = i; });
+      for (const c of [...cart.keys()]) if (!byCode[c] || (st[c] && st[c].status === "out")) cart.delete(c);   // price list changed since
+      const full = p => p.name + (p.size ? " " + p.size : "");
+      const anyNew = P.some(p => p.new);
+      const filters = [["all", "All"], ["pro", "Professional"], ["retail", "Retail"], ["kits", "Kits and sets"]].concat(anyNew ? [["new", "New"]] : []);
+      const norm = x => String(x).toLowerCase().replace(/n[°º]/g, "no").replace(/[^a-z0-9]/g, "");
+
+      const card = p => {
+        const o = st[p.code], out = o && o.status === "out", blocked = out || p.kitOnly || p.ptt_incl == null;
+        const tags = [p.new ? `<span class="tag new">New</span>` : "", p.nfr ? `<span class="tag">NFR · not for resale</span>` : "",
+          p.backbar ? `<span class="tag">Backbar</span>` : "", out ? `<span class="tag red">Out of stock</span>` : "",
+          o && o.status === "low" ? `<span class="tag red">Running low, order now</span>` : "", p.kitOnly ? `<span class="tag red">Kit only</span>` : ""].join("");
+        return `<li class="card prod${out ? " is-out" : ""}" data-code="${h.esc(p.code)}">
+          <div class="row top">${pic(p.image, h.esc(full(p)), "pic sm")}
+            <div class="grow"><b>${h.esc(p.name)}</b><p class="meta eyebrow muted">${p.size ? h.esc(p.size) + " · " : ""}${h.esc(p.code)}</p>${tags ? `<p class="tags">${tags}</p>` : ""}</div></div>
+          ${out ? `<p class="exp">Expected: ${o.expected ? h.esc(o.expected) : "date to be confirmed"}${o.alt && o.alt.length ? ` · Try ${o.alt.map(a => h.esc(a.name)).join(" + ")}` : ""}</p>` : ""}
+          <div class="row buy">
+            <div class="grow price"><span class="small muted block">Your price incl. VAT</span><span class="yp">${p.ptt_incl == null ? "Price on request" : R(p.ptt_incl)}</span>
+              <span class="small muted block">${p.ptt_excl == null ? "" : R(p.ptt_excl) + " excl. VAT"} · ${p.nfr ? "NFR" : "Recommended retail " + R(p.rsp_incl)}</span></div>
+            <div class="step${blocked ? " off" : ""}" role="group" aria-label="Quantity of ${h.esc(full(p))}">
+              <button type="button" data-d="-1" aria-label="One less">−</button><output aria-live="polite">${cart.get(p.code) || 0}</output><button type="button" data-d="1" aria-label="One more">+</button></div>
+          </div>
+          ${p.desc ? `<details><summary class="eyebrow">About this product</summary><p class="small">${h.esc(p.desc)}</p></details>` : ""}
+        </li>`;
+      };
+      let listHtml = "", g = "", sub = "";
+      P.forEach(p => {
+        if (p.group !== g) { listHtml += `${g ? "</ul>" : ""}<h2 class="sec" data-g="${p.group}">${GROUPS[p.group] || h.esc(p.group)}</h2><ul class="cards">`; g = p.group; sub = ""; }
+        if (p.sub !== sub && p.sub !== GROUPS[p.group]) { listHtml += `<li class="subh eyebrow muted" data-g="${p.group}">${h.esc(p.sub)}</li>`; sub = p.sub; }
+        listHtml += card(p);
+      });
+      listHtml += "</ul>";
+
+      el.innerHTML = `
+        <p class="muted" style="margin:0 0 10px">Prices from the <b>${h.esc(j.month)}</b> price list. Build your order, then send it to your rep on WhatsApp.</p>
+        ${j.pdf ? `<p style="margin:0 0 6px"><a class="btn ghost sm" href="${j.pdf.url}" download>Download price list (PDF${j.pdf.kb ? ", " + j.pdf.kb + " KB" : ""})</a></p>` : ""}
+        <div class="gtools">
+          <label class="field search" for="oq"><span class="eyebrow">Find a product</span>
+            <input id="oq" type="search" placeholder='Try "No.7", "mask" or a code' autocomplete="off" enterkeyhint="search"></label>
+          <div class="chips" role="radiogroup" aria-label="Show">${filters.map(([k, t], i) => `<button class="chip${i ? "" : " on"}" type="button" role="radio" aria-checked="${!i}" data-f="${k}">${t}</button>`).join("")}</div>
+        </div>
+        <div class="plist">${listHtml}</div>
+        <p class="nomatch muted" hidden>No product matches. Try fewer letters.</p>
+        <section class="card order-box" id="yourOrder" aria-labelledby="yoH">
+          <h2 id="yoH">Your order</h2>
+          <div class="lines"></div>
+          <div class="warn" hidden></div>
+          <div class="tot"></div>
+          ${salonBox(h, "salonOrd")}
+          <label class="field" for="accOrd"><span class="eyebrow">Account number (optional)</span><input id="accOrd" type="text" maxlength="30" autocomplete="off" value="${h.esc(who.account)}"></label>
+          <label class="field" for="conOrd"><span class="eyebrow">Contact name</span><input id="conOrd" type="text" maxlength="60" autocomplete="name" value="${h.esc(who.contact)}"></label>
+          <fieldset class="field how"><legend class="eyebrow">Delivery or collection</legend>
+            <div class="seg">${["Delivery", "Collection"].map(x => `<label><input type="radio" name="how" value="${x}"${who.how === x ? " checked" : ""}><span>${x}</span></label>`).join("")}</div></fieldset>
+          <label class="field" for="noteOrd"><span class="eyebrow">Note (address, date needed, anything else)</span><textarea id="noteOrd" rows="3" maxlength="400">${h.esc(who.note)}</textarea></label>
+          <div class="acts"><button class="btn" type="button" data-wa>Send order request</button>
+            <button class="btn ghost sm" type="button" data-copy>Copy order</button><button class="btn ghost sm" type="button" data-mail>Email order</button></div>
+          <p class="muted small">Opens WhatsApp so you can choose your rep. Your order is not saved anywhere: it clears when you close this page.</p>
+        </section>
+        <div class="obar" hidden><span><b data-n></b><small data-t></small></span><a class="btn sm" href="#yourOrder" data-go>Review</a></div>
+        ${updated(j)}`;
+
+      const box = el.querySelector(".order-box"), bar = el.querySelector(".obar");
+      const lines = () => P.filter(p => cart.get(p.code) > 0).map(p => ({ p, q: cart.get(p.code) }));
+      const no0Problem = () => { const l = lines(); return l.some(x => x.p.no0) && !l.some(x => x.p.no3plus); };
+      const plus3 = P.find(p => p.no3plus && !(st[p.code] && st[p.code].status === "out"));
+      function refresh() {
+        const l = lines(), n = l.reduce((a, x) => a + x.q, 0);
+        const ex = l.reduce((a, x) => a + x.q * x.p.ptt_excl, 0), inc = l.reduce((a, x) => a + x.q * x.p.ptt_incl, 0);
+        box.querySelector(".lines").innerHTML = l.length
+          ? `<ul class="olines">${l.map(x => `<li><span class="grow">${h.esc(full(x.p))} <span class="muted">× ${x.q}</span></span><b>${R(x.q * x.p.ptt_incl)}</b></li>`).join("")}</ul>`
+          : `<p class="muted">Nothing added yet. Tap + next to a product.</p>`;
+        box.querySelector(".tot").innerHTML = l.length ? `<dl class="tots"><dt>Total excl. VAT</dt><dd>${R(ex)}</dd><dt>VAT (${j.vat}%)</dt><dd>${R(inc - ex)}</dd><dt><b>Total incl. VAT</b></dt><dd><b>${R(inc)}</b></dd></dl>` : "";
+        const w = box.querySelector(".warn");
+        if (no0Problem()) {
+          w.hidden = false;
+          w.innerHTML = `<p><b>No.0 works with No.3 Plus.</b> No.0 can't be bought without No.3 Plus Complete Repair Treatment. Add it to your order?</p>${plus3 ? `<button class="btn sm" type="button" data-add3>Add No.3 Plus</button>` : ""}`;
+        } else { w.hidden = true; w.innerHTML = ""; }
+        bar.hidden = !n;
+        bar.querySelector("[data-n]").textContent = `${n} item${n === 1 ? "" : "s"}`;
+        bar.querySelector("[data-t]").textContent = ` · ${R(inc)}`;
+      }
+      const setQty = (code, q) => {
+        q = Math.max(0, Math.min(999, q)); if (q) cart.set(code, q); else cart.delete(code);
+        const o = el.querySelector(`.prod[data-code="${CSS.escape(code)}"] output`); if (o) o.textContent = q;
+        refresh();
+      };
+      el.querySelector(".plist").addEventListener("click", e => {
+        const b = e.target.closest(".step button"); if (!b) return;
+        const code = b.closest(".prod").dataset.code, p = byCode[code], d = +b.dataset.d, o = st[code];
+        if (d > 0) {
+          if (o && o.status === "out") return h.toast(`${full(p)} is out of stock${o.expected ? " (expected " + o.expected + ")" : ""}.${o.alt && o.alt.length ? " Try " + o.alt.map(a => a.name).join(" + ") + "." : ""}`);
+          if (p.kitOnly) return h.toast("No.1 and No.2 are only sold as a kit. Add the Salon Intro Kit or Travelling Stylist Kit instead.");
+          if (p.ptt_incl == null) return h.toast("This product has no price yet. Ask your rep.");
+        }
+        const was = cart.get(code) || 0; setQty(code, was + d);
+        if (d > 0 && !was && p.no0 && no0Problem()) h.toast("No.0 is sold with No.3 Plus. Add No.3 Plus too: see Your order.");
+      });
+      box.addEventListener("click", e => { if (e.target.closest("[data-add3]") && plus3) { setQty(plus3.code, (cart.get(plus3.code) || 0) + 1); h.toast("No.3 Plus added."); } });
+      bar.querySelector("[data-go]").addEventListener("click", e => { e.preventDefault(); box.scrollIntoView({ behavior: "smooth", block: "start" }); });
+
+      // search + filter
+      const q = el.querySelector("#oq"), chips = [...el.querySelectorAll(".chips .chip")], none = el.querySelector(".nomatch");
+      let f = "all";
+      function filter() {
+        const t = norm(q.value); let shown = 0; const seen = {};
+        el.querySelectorAll(".prod").forEach(li => {
+          const p = byCode[li.dataset.code];
+          const ok = (f === "all" || (f === "new" ? p.new : p.group === f)) && (!t || norm(full(p) + " " + p.code).includes(t));
+          li.hidden = !ok; if (ok) { shown++; seen[p.group] = 1; seen[p.group + "|" + p.sub] = 1; }
+        });
+        el.querySelectorAll(".plist h2").forEach(x => { x.hidden = !seen[x.dataset.g]; x.nextElementSibling.hidden = !seen[x.dataset.g]; });
+        el.querySelectorAll(".subh").forEach(x => { let n = x.nextElementSibling, any = false; while (n && n.classList.contains("prod")) { if (!n.hidden) any = true; n = n.nextElementSibling; } x.hidden = !any; });
+        none.hidden = shown > 0;
+      }
+      q.addEventListener("input", filter);
+      q.addEventListener("keydown", e => { if (e.key === "Enter") q.blur(); });
+      el.querySelector(".chips").addEventListener("click", e => {
+        const b = e.target.closest(".chip"); if (!b) return; f = b.dataset.f;
+        chips.forEach(c => { c.classList.toggle("on", c === b); c.setAttribute("aria-checked", c === b); }); filter();
+      });
+
+      // salon details: kept in this page only
+      const sIn = wireSalon(el, "salonOrd");
+      const bind = (id, k) => { const i = el.querySelector("#" + id); i.addEventListener("input", () => { who[k] = i.value.trim(); }); return i; };
+      const accIn = bind("accOrd", "account"), conIn = bind("conOrd", "contact"), noteIn = bind("noteOrd", "note");
+      box.querySelectorAll("[name=how]").forEach(r => r.addEventListener("change", () => { who.how = r.value; }));
+      const msg = () => {
+        const l = lines();
+        if (!l.length) { h.toast("Add at least one product first."); return null; }
+        if (!needSalon(h, sIn)) return null;
+        who.contact = conIn.value.trim();
+        if (!who.contact) { conIn.focus(); conIn.classList.add("bad"); setTimeout(() => conIn.classList.remove("bad"), 1600); h.toast("Type a contact name."); return null; }
+        who.account = accIn.value.trim(); who.note = noteIn.value.trim();
+        const ex = l.reduce((a, x) => a + x.q * x.p.ptt_excl, 0), inc = l.reduce((a, x) => a + x.q * x.p.ptt_incl, 0);
+        return [`OLAPLEX ORDER REQUEST`, `Salon: ${salon}`, ...(who.account ? [`Account no.: ${who.account}`] : []), `Contact: ${who.contact}`,
+          `${who.how}${who.note ? ": " + who.note : ""}`, ``,
+          ...l.map(x => `${x.p.code} · ${full(x.p)} × ${x.q} = ${R(x.q * x.p.ptt_incl)}`), ``,
+          `Total excl. VAT: ${R(ex)}`, `VAT (${j.vat}%): ${R(inc - ex)}`, `Total incl. VAT: ${R(inc)}`, ``,
+          `Prices from the ${j.month} price list (line values incl. VAT).`, `Order request: pending confirmation by Twincare.`].join("\n");
+      };
+      h.shareButtons(box, msg, "OLAPLEX order request");
+      refresh();
+    }
+  };
+
+  /* ---------- 7. Point of Sale ---------- */
+  const pos = {
+    title: "Point of Sale",
+    async render(el, h) {
+      const j = await h.json("data/pos.json");
+      const items = (j && j.items) || [];
+      if (!items.length) {
+        el.innerHTML = `<section class="empty"><img src="icon-192.png" alt="" width="64" height="64">
+            <h2>POS coming soon</h2><p class="muted">Shelf talkers, posters and displays for your salon will be listed here.</p></section>
+          <div class="card">${salonBox(h, "salonPos")}
+            <div class="acts"><button class="btn" type="button" data-wa>Ask my rep about POS</button>
+              <button class="btn ghost sm" type="button" data-copy>Copy text</button></div>
+            <p class="muted small">Opens WhatsApp so you can choose your rep. Nothing is saved.</p></div>${updated(j)}`;
+        const input = wireSalon(el, "salonPos");
+        h.shareButtons(el.querySelector(".card"), () => needSalon(h, input) ? `Hi! ${salon} would like to know which OLAPLEX point of sale material is available. Thank you!` : null, "OLAPLEX POS");
+        return;
+      }
+      el.innerHTML = `<p class="muted" style="margin:0 0 12px">Tick what you'd like, add your salon name and send the request to your rep.</p>
+        <form class="pos" novalidate><ul class="cards">${items.map((p, n) => `<li class="card">
+            <label class="row top" for="po${n}"><input type="checkbox" id="po${n}">
+              ${p.image ? `<img class="pic" src="${p.image}" alt="" loading="lazy" decoding="async">` : ""}
+              <span class="grow"><b>${h.esc(p.name)}</b>${p.desc ? `<span class="small block">${h.esc(p.desc)}</span>` : ""}
+                ${[p.size, p.use, p.max ? "Max " + p.max + " per salon" : ""].filter(Boolean).length ? `<span class="meta eyebrow muted block">${[p.size, p.use, p.max ? "Max " + p.max + " per salon" : ""].filter(Boolean).map(h.esc).join(" · ")}</span>` : ""}
+                ${p.rule ? `<span class="exp block">${h.esc(p.rule)}</span>` : ""}</span></label></li>`).join("")}</ul>
+          <div class="card" style="margin-top:10px">${salonBox(h, "salonPos")}
+            <label class="field" for="posNote"><span class="eyebrow">Note (optional)</span><textarea id="posNote" rows="2" maxlength="300"></textarea></label>
+            <div class="acts"><button class="btn" type="button" data-wa>Request POS</button>
+              <button class="btn ghost sm" type="button" data-copy>Copy text</button><button class="btn ghost sm" type="button" data-mail>Email</button></div>
+            <p class="muted small">Opens WhatsApp so you can choose your rep. Nothing is saved.</p></div></form>${updated(j)}`;
+      const f = el.querySelector(".pos"), input = wireSalon(el, "salonPos");
+      h.shareButtons(f, () => {
+        const picked = items.filter((p, n) => f.querySelector("#po" + n).checked);
+        if (!picked.length) { h.toast("Tick at least one item."); return null; }
+        if (!needSalon(h, input)) return null;
+        const note = f.querySelector("#posNote").value.trim();
+        return `Hi! ${salon} would like to request this OLAPLEX point of sale material:\n` + picked.map(p => `• ${p.name}${p.rule ? " (" + p.rule + ")" : ""}`).join("\n") +
+          (note ? `\n\nNote: ${note}` : "") + `\n\nThank you!`;
+      }, "OLAPLEX POS request");
+    }
+  };
+
+  return { "out-of-stocks": stock, "product-guide": guide, "bond-games": games, "event-dates": events, "order-form": order, "pos": pos };
 })();

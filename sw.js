@@ -1,6 +1,6 @@
 ﻿/* OLAPLEX SA dashboards service worker: opens fast and works on a weak signal.
    Pages and data always try the network first, so a new publish shows up straight away. */
-const CACHE = "ola-dash-client-20261213171825";
+const CACHE = "ola-dash-client-20261213195731";
 self.addEventListener("install", e => { self.skipWaiting(); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener("fetch", e => {
