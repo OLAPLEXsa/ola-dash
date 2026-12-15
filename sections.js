@@ -477,5 +477,133 @@ window.SECTIONS = (function () {
     }
   };
 
-  return { "flex": flex, "out-of-stocks": stock, "product-guide": guide, "bond-games": games, "event-dates": events, "order-form": order, "pos": pos };
+  /* ---------- 4. OLAPLEX Consultation ----------
+     Stylist + client at the basin: one question per screen, then the in-salon treatment and a home regimen.
+     Rules come from Consultation Rules.xlsx (data/consult.json); stock swaps from data/stock.json.
+     Nothing is stored or sent anywhere: answers and the client's name live in this page only. */
+  const STEPS = [["pre", "Pre-shower"], ["in", "In-shower"], ["post", "Post-shower"]];
+  const consult = {
+    title: "OLAPLEX Consultation",
+    async render(el, h) {
+      const [C, s] = await Promise.all([h.json("data/consult.json"), h.json("data/stock.json")]);
+      if (!C || !C.questions || !C.questions.length) return h.failed(el);
+      const P = C.products || {}, Q = C.questions;
+      const st = {}; ((s && s.items) || []).forEach(i => { if (i.status === "out") st[i.code] = i; });
+      const picked = Q.map(() => new Set());   // a fresh consultation every time the tile opens
+      let qi = 0, first = "";
+      const lc = x => String(x).toLowerCase();
+      const maxOf = q => q.choose === "one" ? 1 : /^max(\d+)$/.test(q.choose) ? +RegExp.$1 : 99;
+
+      function recommend() {
+        const S = new Set(); picked.forEach(set => set.forEach(a => S.add(lc(a))));
+        const hit = r => (r.when.some(w => lc(w) === "always" || S.has(lc(w)))) && (!r.also.length || r.also.some(a => S.has(lc(a))));
+        // in-salon: lowest Order that matches and isn't out of stock
+        const salonRule = C.salon.map((r, i) => ({ r, i })).filter(x => hit(x.r) && !st[x.r.code]).sort((a, b) => a.r.order - b.r.order || a.i - b.i)[0];
+        // home: highest weights, one per group, at most 5 rows (a pair is one row) and 6 bottles; out of stock -> the alternative
+        const rows = C.home.map((r, i) => ({ r, i })).filter(x => hit(x.r)).sort((a, b) => b.r.w - a.r.w || a.i - b.i);
+        const groups = new Set(), chosen = [], have = new Set();
+        for (const { r } of rows) {
+          if (chosen.length >= 5) break;
+          if (r.group && groups.has(lc(r.group))) continue;
+          const items = [];
+          let ok = true;
+          for (const c of r.items) {
+            if (!st[c]) { items.push({ code: c }); continue; }
+            const alt = (st[c].alt || []).map(a => a.code).filter(a => P[a] && !st[a]);
+            if (!alt.length) { ok = false; break; }
+            alt.forEach(a => items.push({ code: a, insteadOf: c }));
+          }
+          if (!ok) continue;
+          const fresh = items.filter(x => !have.has(x.code)); if (!fresh.length || have.size + fresh.length > 6) continue;
+          fresh.forEach(x => have.add(x.code)); chosen.push(fresh);
+          if (r.group) groups.add(lc(r.group));
+        }
+        // SA rule: No.0 is only ever recommended with No.3 Plus
+        const flat = chosen.flat(), name = c => (P[c] && P[c].name) || "";
+        const no0 = flat.find(x => /^No\.0 /.test(name(x.code))), no3 = flat.find(x => /No\.3 Plus/i.test(name(x.code)));
+        let list = flat;
+        if (no0 && !no3) {
+          const add = Object.keys(P).find(c => /No\.3 Plus/i.test(name(c)) && !st[c]);
+          if (add) list = list.concat([{ code: add }]); else list = list.filter(x => x !== no0);
+        }
+        const prod = x => { const p = P[x.code] || {}, was = x.insteadOf ? P[x.insteadOf] || {} : {};
+          return { code: x.code, name: p.name || x.code, image: p.image, step: p.step || was.step || "post", how: p.how || was.how || "", o: p.o != null ? p.o : (was.o != null ? was.o + 0.5 : 99), insteadOf: x.insteadOf ? was.name : "" }; };
+        const order = { pre: 0, in: 1, post: 2 };
+        const home = list.map(prod).sort((a, b) => order[a.step] - order[b.step] || a.o - b.o);
+        return { salon: salonRule ? salonRule.r : null, home };
+      }
+
+      function drawQ() {
+        const q = Q[qi], set = picked[qi], max = maxOf(q);
+        const hint = q.choose === "one" ? "Choose one." : max < 99 ? `Choose up to ${max}.` : "Choose all that apply.";
+        el.innerHTML = `<div class="cq">
+          <div class="qbar" aria-hidden="true"><i style="width:${Math.round(qi / Q.length * 100)}%"></i></div>
+          <p class="eyebrow muted">Question ${qi + 1} of ${Q.length}</p>
+          <h2 class="qh">${h.esc(q.q)}</h2><p class="muted" style="margin:0 0 12px">${hint}</p>
+          <div class="qopts" role="group" aria-label="${h.esc(q.q)}">${q.answers.map(a => `<button type="button" class="qopt${set.has(a) ? " on" : ""}" aria-pressed="${set.has(a)}" data-a="${h.esc(a)}">${h.esc(a)}</button>`).join("")}</div>
+          <div class="qnav">${qi ? `<button class="btn ghost" type="button" data-back>Back</button>` : `<span></span>`}
+            <button class="btn" type="button" data-next ${set.size ? "" : "disabled"}>${qi === Q.length - 1 ? "See results" : "Next"}</button></div>
+          ${qi === 0 ? `<p class="muted small">Nothing is saved: the answers clear when you leave this page.</p>` : ""}</div>`;
+        el.querySelector(".qopts").addEventListener("click", e => {
+          const b = e.target.closest(".qopt"); if (!b) return;
+          const a = b.dataset.a;
+          if (q.choose === "one") { set.clear(); set.add(a); drawQ(); setTimeout(next, 220); return; }
+          if (set.has(a)) set.delete(a);
+          else {
+            if (lc(a) === "none") set.clear(); else q.answers.forEach(x => { if (lc(x) === "none") set.delete(x); });
+            if (set.size >= max) { h.toast(`Choose up to ${max}. Tap one to remove it first.`); return; }
+            set.add(a);
+          }
+          drawQ();
+        });
+        const bk = el.querySelector("[data-back]"); if (bk) bk.onclick = () => { qi--; drawQ(); };
+        el.querySelector("[data-next]").onclick = next;
+        window.scrollTo(0, 0);
+      }
+      function next() { if (!picked[qi].size) return; if (qi < Q.length - 1) { qi++; drawQ(); } else drawResults(); }
+
+      function drawResults() {
+        const R = recommend();
+        const sec = k => R.home.filter(p => p.step === k);
+        el.innerHTML = `<div class="card"><p class="eyebrow red" style="margin:0 0 6px">Results</p>
+            <label class="field" for="cName"><span class="eyebrow">Client first name (optional)</span><input id="cName" type="text" maxlength="40" autocomplete="off" value="${h.esc(first)}"></label>
+            <p class="muted small" style="margin:6px 0 0">${Q.map((q, i) => `<b>${h.esc(q.q)}:</b> ${h.esc([...picked[i]].join(", "))}`).join(" · ")}</p></div>
+          ${R.salon ? `<div class="card step-c dark"><p class="eyebrow">In-salon treatment</p>
+            <div class="row top">${pic(P[R.salon.code] && P[R.salon.code].image, "", "pic sm")}<div class="grow"><h2 style="margin:0 0 4px;font-size:1.25rem;line-height:1.25">${h.esc(R.salon.show)}</h2><p style="margin:0">${h.esc(R.salon.why)}</p></div></div></div>` : ""}
+          <div class="card step-c"><p class="eyebrow">Home regimen</p><h2>In order of use</h2>
+            ${STEPS.filter(([k]) => sec(k).length).map(([k, label]) => `<p class="eyebrow muted rstep">${label}</p>
+              <ul class="cards">${sec(k).map(p => `<li class="row top cprod">${pic(p.image, h.esc(p.name), "pic sm")}<div class="grow"><b>${h.esc(p.name)}</b>${p.insteadOf ? `<p class="small muted" style="margin:2px 0 0">Instead of ${h.esc(p.insteadOf)} (out of stock)</p>` : ""}<p class="small" style="margin:4px 0 0">${h.esc(p.how)}</p></div></li>`).join("")}</ul>`).join("")}</div>
+          <div class="card step-c">${salonBox(h, "salonCon")}
+            <div class="acts"><button class="btn" type="button" data-wa>Send to client</button><button class="btn ghost sm" type="button" data-copy>Copy for the salon</button></div>
+            <p class="muted small">Send to client opens WhatsApp so you can pick the client. Copy for the salon is a short note of what to recommend and keep in stock.</p>
+            <div class="qnav"><button class="btn ghost sm" type="button" data-edit>Change answers</button><button class="btn ghost sm" type="button" data-new>New consultation</button></div></div>`;
+        const nIn = el.querySelector("#cName"); nIn.addEventListener("input", () => { first = nIn.value.trim(); });
+        const sIn = wireSalon(el, "salonCon");
+        const stepText = k => sec(k).map(p => `• ${p.name}: ${p.how}`).join("\n");
+        const clientMsg = () => {
+          if (!needSalon(h, sIn)) return null;
+          const n = nIn.value.trim();
+          return [`Hi${n ? " " + n : ""}! Thank you for visiting ${salon} today. ✨`, ``, `Here is your personal OLAPLEX hair plan, made from today's consultation.`,
+            ...(R.salon ? [``, `RECOMMENDED IN-SALON TREATMENT`, `${R.salon.show}: ${R.salon.why}`] : []),
+            ``, `YOUR HOME ROUTINE`,
+            ...STEPS.filter(([k]) => sec(k).length).flatMap(([k, label]) => [``, label.toUpperCase(), stepText(k)]),
+            ``, `Use it regularly and your hair will thank you. Any questions, just message us.`, ``, `Warm regards,`, `The ${salon} team`].join("\n");
+        };
+        const salonMsg = () => {
+          const n = nIn.value.trim();
+          return [`OLAPLEX CONSULTATION${n ? ": " + n : ""}`, ...Q.map((q, i) => `${q.q}: ${[...picked[i]].join(", ")}`), ``,
+            `In-salon: ${R.salon ? R.salon.show : "none"}`, `Recommend for home:`, ...R.home.map(p => `• ${p.name} (${STEPS.find(x => x[0] === p.step)[1].toLowerCase()})`), ``,
+            `Make sure these are on the shelf and on the backbar.`].join("\n");
+        };
+        el.querySelector("[data-wa]").onclick = () => { const t = clientMsg(); if (t) h.openWa(t); };
+        el.querySelector("[data-copy]").onclick = () => h.copy(salonMsg());
+        el.querySelector("[data-edit]").onclick = () => { qi = 0; drawQ(); };
+        el.querySelector("[data-new]").onclick = () => { picked.forEach(x => x.clear()); first = ""; qi = 0; drawQ(); };
+        window.scrollTo(0, 0);
+      }
+      drawQ();
+    }
+  };
+
+  return { "consultation": consult, "flex": flex,"out-of-stocks": stock, "product-guide": guide, "bond-games": games, "event-dates": events, "order-form": order, "pos": pos };
 })();

@@ -199,3 +199,12 @@ fieldset.field legend{padding:0;margin-bottom:6px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:opacity .2s ease!important}}
 @media(prefers-reduced-transparency:reduce){.topbar{background:var(--grey);backdrop-filter:none;-webkit-backdrop-filter:none}}
 @media(prefers-contrast:more){.tile{border:1px solid currentColor}}
+/* Stage 4: consultation, one question per screen */
+.qbar{height:4px;border-radius:4px;background:var(--line);overflow:hidden;margin:0 0 14px}.qbar i{display:block;height:100%;background:var(--red);transition:width .25s}
+.qh{font-size:1.5rem;margin:4px 0 4px}
+.qopts{display:grid;gap:10px}
+.qopt{min-height:60px;padding:14px 18px;border:1px solid var(--line);border-radius:14px;background:var(--white);font:inherit;font-size:1.0625rem;text-align:left;color:var(--black);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.qopt.on{background:var(--black);color:var(--white);border-color:var(--black)}
+.qnav{display:flex;justify-content:space-between;gap:10px;margin-top:16px}.qnav .btn{min-width:120px}
+.rstep{margin:16px 0 8px}
+.cprod{padding:10px;border:1px solid var(--line);border-radius:12px;gap:12px;background:var(--white)}
