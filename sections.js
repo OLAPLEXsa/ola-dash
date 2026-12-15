@@ -728,5 +728,137 @@ window.SECTIONS = (function () {
     }
   };
 
-  return { "profitability": profit, "consultation": consult,"flex": flex,"out-of-stocks": stock, "product-guide": guide, "bond-games": games, "event-dates": events, "order-form": order, "pos": pos };
+  /* ---------- 3. New Account Launch Plan ----------
+     Ticks are remembered ONLY on the salon's own phone (localStorage "ola_launch_done", step ids only; Michelle 2026-12-15).
+     Nothing is sent to us unless the salon taps WhatsApp. Image downloads: the phone packs a product's pictures into one
+     .zip at the moment of the tap (no zip files are ever published). */
+  const LKEY = "ola_launch_done";
+  const crcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = crcT[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  function makeZip(files) {   // files: [{name, data: Uint8Array}] -> Blob (stored, no compression: JPGs don't shrink anyway)
+    const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
+    const d = new Date(), dt = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)), dd = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate());
+    for (const f of files) {
+      const nm = enc.encode(f.name), crc = crc32(f.data), sz = f.data.length;
+      const lh = new DataView(new ArrayBuffer(30));
+      [[0, 0x04034b50, 4], [4, 20, 2], [6, 0, 2], [8, 0, 2], [10, dt, 2], [12, dd, 2], [14, crc, 4], [18, sz, 4], [22, sz, 4], [26, nm.length, 2], [28, 0, 2]].forEach(([o, v, n]) => n === 4 ? lh.setUint32(o, v, true) : lh.setUint16(o, v, true));
+      const ch = new DataView(new ArrayBuffer(46));
+      [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0, 2], [10, 0, 2], [12, dt, 2], [14, dd, 2], [16, crc, 4], [20, sz, 4], [24, sz, 4], [28, nm.length, 2], [30, 0, 2], [32, 0, 2], [34, 0, 2], [36, 0, 2], [38, 0, 4], [42, off, 4]].forEach(([o, v, n]) => n === 4 ? ch.setUint32(o, v, true) : ch.setUint16(o, v, true));
+      parts.push(lh, nm, f.data); cen.push(ch, nm); off += 30 + nm.length + sz;
+    }
+    const cenSize = cen.reduce((s, x) => s + x.byteLength, 0), end = new DataView(new ArrayBuffer(22));
+    [[0, 0x06054b50, 4], [4, 0, 2], [6, 0, 2], [8, files.length, 2], [10, files.length, 2], [12, cenSize, 4], [16, off, 4], [20, 0, 2]].forEach(([o, v, n]) => n === 4 ? end.setUint32(o, v, true) : end.setUint16(o, v, true));
+    return new Blob([...parts, ...cen, end], { type: "application/zip" });
+  }
+  const fileBase = s => s.replace(/[^\w.+-]+/g, "-").replace(/^-+|-+$/g, "");
+  const saveBlob = (blob, name) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); };
+
+  const launch = {
+    title: "New Account Launch Plan",
+    async render(el, h) {
+      const j = await h.json("data/launch.json");
+      if (!j) return h.failed(el);
+      let done; try { done = new Set(JSON.parse(localStorage.getItem(LKEY) || "[]")); } catch (e) { done = new Set(); }
+      const saveTicks = () => { try { done.size ? localStorage.setItem(LKEY, JSON.stringify([...done])) : localStorage.removeItem(LKEY); } catch (e) { } };
+      const link = (hash, label, ghost) => `<a class="btn${ghost ? " ghost" : ""} sm" href="#${hash}">${label}</a>`;
+      const pdf = (d, label, ghost) => d ? `<a class="btn${ghost ? " ghost" : ""} sm" href="${h.esc(d.url)}" download>${label} (PDF, ${d.mb} MB)</a>` : "";
+      const handles = (j.handles || []).map(x => x.handle).join(" ");
+      const postText = () => `${(j.post || "We are now an OLAPLEX salon!").trim()}\n\n${handles ? handles + " " : ""}#OLAPLEX #OLAPLEXSA`;
+      const STEPS = [
+        { id: "account", t: "Open your account", why: "Twincare needs your signed credit application before your first order can be delivered.",
+          act: pdf(j.credit, "Download the credit form") || `<p class="small muted">Ask your rep for the Twincare credit application form.</p>` },
+        { id: "order", t: "Place your first order", why: "Stock your shelves and backbar so you can sell and treat from day one.",
+          act: link("order-form", "Open the Order Form") + pdf(j.box, "What's in the New Account Box", true) },
+        { id: "education", t: "Book your education", why: "Your team learns the services and how to recommend home care, and an OLAPLEX educator helps you sell on the day.",
+          q: "Have you booked your education?", act: link("flex", "Book with Flex With OLAPLEX") },
+        { id: "images", t: "Get your e-commerce images", why: "Sell OLAPLEX on your website and social pages with official, current-packaging pictures.",
+          act: (j.images || []).length ? `<button class="btn sm" type="button" data-imgs aria-expanded="false">Show the product images</button>` : `<p class="small muted">Images coming soon. Ask your rep.</p>` },
+        { id: "pos", t: "Request your Point of Sale", why: "Shelf talkers, displays and posters tell clients you are an OLAPLEX salon before you say a word.", act: link("pos", "Request Point of Sale") },
+        { id: "shelf", t: "Set up your shelf", why: "A full, well-placed shelf sells the range for you.",
+          act: (j.tips || []).length ? `<ol class="tips">${j.tips.map(x => `<li><b>${h.esc(x.tip)}</b>${x.detail ? `<span>${h.esc(x.detail)}</span>` : ""}</li>`).join("")}</ol>` : `<p class="small muted">Ask your rep for a shelf set-up guide.</p>` },
+        { id: "price", t: "Price your services", why: "Price OLAPLEX treatments so every service earns you a healthy profit.", act: link("profitability", "Open the Profitability Guide") },
+        { id: "consult", t: "Start consulting", why: "A quick consultation finds the right treatment and home regimen for every client.", act: link("consultation", "Start a consultation") },
+        { id: "social", t: "Tell your clients", why: "Announce that you now offer OLAPLEX so clients book and ask for it.",
+          act: `<label class="field"><span class="eyebrow">Your post (edit it if you like)</span><textarea rows="5" class="post" autocomplete="off">${h.esc(postText())}</textarea></label>
+            <p class="small muted" style="margin:0 0 10px">${handles ? `Tag OLAPLEX SA: <b>${h.esc(handles)}</b>` : "Tag OLAPLEX SA in your post."}</p>
+            <div class="acts" style="margin-top:0"><button class="btn sm" type="button" data-post-copy>Copy post</button>${navigator.share ? `<button class="btn ghost sm" type="button" data-post-share>Share</button>` : ""}</div>` },
+        { id: "learn", t: "Keep learning", why: "Keep your team's bond-building knowledge sharp.",
+          act: `<button class="btn ghost sm" type="button" data-soon>Bond Lab: coming soon</button>${link("bond-games", "Play Bond Games")}` }
+      ];
+      el.innerHTML = `<div class="card lprog"><p class="eyebrow" style="margin:0">Your launch progress</p><p class="lcount"></p>
+          <div class="meter" aria-hidden="true"><i class="m-prof lbar"></i></div>
+          <p class="muted small" style="margin:8px 0 0">Tick each step as you finish it. Your ticks are kept on this phone only; nothing is sent to us.</p></div>
+        <ol class="cards lsteps">${STEPS.map((s, i) => `<li class="card lstep" data-id="${s.id}">
+            <div class="row top"><span class="lnum">${i + 1}</span><div class="grow"><b class="lt">${h.esc(s.t)}</b><p class="small muted" style="margin:2px 0 0">${h.esc(s.why)}</p></div></div>
+            ${s.q ? `<p class="small" style="margin:10px 0 0"><b>${h.esc(s.q)}</b></p>` : ""}
+            <div class="lact">${s.act}</div>
+            ${s.id === "images" ? `<div class="imgs" hidden></div>` : ""}
+            <label class="ltick"><input type="checkbox" ${done.has(s.id) ? "checked" : ""}><span>${s.q ? "Yes, booked" : "Done"}</span></label></li>`).join("")}</ol>
+        <div class="card lshare" style="margin-top:12px"><h2 style="margin:0 0 4px;font-size:1.125rem">Send my progress to my rep</h2>
+          <label class="field" for="lpSalon"><span class="eyebrow">Your salon name</span><input id="lpSalon" type="text" autocomplete="off" maxlength="80" value="${h.esc(salon)}"></label>
+          <div class="acts"><button class="btn" type="button" data-wa>Send on WhatsApp</button><button class="btn ghost sm" type="button" data-copy>Copy text</button></div>
+          <p class="muted small">Opens WhatsApp so you can choose your rep (or anyone).</p>
+          <button class="linkbtn small" type="button" data-clear>Clear my ticks</button></div>`;
+
+      function paint() {
+        const n = STEPS.filter(s => done.has(s.id)).length;
+        el.querySelector(".lcount").innerHTML = `<b>${n} of ${STEPS.length}</b> done${n === STEPS.length ? ". Well done, you're launched!" : ""}`;
+        el.querySelector(".lbar").style.width = `${n / STEPS.length * 100}%`;
+        el.querySelectorAll(".lstep").forEach(li => li.classList.toggle("done", done.has(li.dataset.id)));
+      }
+      el.querySelector("#lpSalon").addEventListener("input", e => { salon = e.target.value.trim(); });
+      h.shareButtons(el.querySelector(".lshare"), () => {
+        const name = el.querySelector("#lpSalon").value.trim(), ok = STEPS.filter(s => done.has(s.id)), todo = STEPS.filter(s => !done.has(s.id));
+        return [`Hi! Here is ${name ? name + "'s" : "our"} OLAPLEX launch progress: ${ok.length} of ${STEPS.length} steps done.`, ``,
+          ...(ok.length ? [`DONE`, ...ok.map(s => `✓ ${s.t}`), ``] : []),
+          ...(todo.length ? [`STILL TO DO`, ...todo.map(s => `○ ${s.t}`), ``] : []),
+          todo.length ? `Please help us with the next step. Thank you!` : `We're fully launched. Thank you!`].join("\n");
+      }, "OLAPLEX launch progress");
+
+      // ---- e-commerce images
+      let imgsBuilt = false;
+      function buildImgs(box) {
+        box.innerHTML = `<p class="small muted" style="margin:12px 0 8px">Current packaging, sized for websites (up to 1600 px). Tap <b>Download all</b> for one product's pictures in one file, or tap a picture to save just that one. On mobile data, download one product at a time.</p>
+          <ul class="cards">${j.images.map((p, i) => `<li class="card ip" data-i="${i}"><div class="row"><div class="grow"><b>${h.esc(p.name)}</b>
+              <p class="small muted" style="margin:2px 0 0">${p.files.length} picture${p.files.length > 1 ? "s" : ""} · ${p.mb} MB${p.mb > 8 ? " · large, use Wi-Fi" : ""}${p.note ? ` · ${h.esc(p.note)}` : ""}</p></div>
+              <button class="btn sm" type="button" data-all>Download all</button></div>
+            <div class="istrip">${p.files.map((f, k) => `<a href="${h.esc(f.u)}" download="${fileBase("OLAPLEX " + p.name)}-${k + 1}.${f.u.split(".").pop()}" aria-label="${h.esc(p.name)} picture ${k + 1}"><img src="${h.esc(f.t)}" alt="" loading="lazy" width="72" height="72"></a>`).join("")}</div></li>`).join("")}</ul>`;
+      }
+      async function downloadAll(btn, p) {
+        const label = btn.textContent; btn.disabled = true;
+        try {
+          const out = [];
+          for (let k = 0; k < p.files.length; k++) {
+            btn.textContent = `Getting ${k + 1} of ${p.files.length}…`;
+            const r = await fetch(p.files[k].u); if (!r.ok) throw new Error(r.status);
+            out.push({ name: `${fileBase("OLAPLEX " + p.name)}-${k + 1}.${p.files[k].u.split(".").pop()}`, data: new Uint8Array(await r.arrayBuffer()) });
+          }
+          saveBlob(makeZip(out), `${fileBase("OLAPLEX " + p.name)}-images.zip`);
+          h.toast("Saved. Open your Downloads (or Files) to find it.");
+        } catch (e) { h.toast("Couldn't download right now. Check your signal and try again."); }
+        btn.textContent = label; btn.disabled = false;
+      }
+
+      el.addEventListener("change", e => {
+        const cb = e.target.closest(".ltick input"); if (!cb) return;
+        const id = cb.closest(".lstep").dataset.id; cb.checked ? done.add(id) : done.delete(id); saveTicks(); paint();
+      });
+      el.addEventListener("click", e => {
+        const t = e.target;
+        if (t.closest("[data-soon]")) return h.toast("Bond Lab is coming soon.");
+        if (t.closest("[data-imgs]")) {
+          const b = t.closest("[data-imgs]"), box = el.querySelector(".imgs"), open = box.hidden;
+          if (open && !imgsBuilt) { buildImgs(box); imgsBuilt = true; }
+          box.hidden = !open; b.setAttribute("aria-expanded", open); b.textContent = open ? "Hide the product images" : "Show the product images"; return;
+        }
+        if (t.closest("[data-all]")) { const li = t.closest(".ip"); return downloadAll(t.closest("[data-all]"), j.images[+li.dataset.i]); }
+        if (t.closest("[data-post-copy]")) return h.copy(el.querySelector(".post").value);
+        if (t.closest("[data-post-share]")) { navigator.share({ text: el.querySelector(".post").value }).catch(() => { }); return; }
+        if (t.closest("[data-clear]")) { done.clear(); saveTicks(); el.querySelectorAll(".ltick input").forEach(c => { c.checked = false; }); paint(); h.toast("Ticks cleared."); }
+      });
+      paint();
+    }
+  };
+
+  return { "launch-plan": launch, "profitability": profit, "consultation": consult,"flex": flex,"out-of-stocks": stock, "product-guide": guide, "bond-games": games, "event-dates": events, "order-form": order, "pos": pos };
 })();
