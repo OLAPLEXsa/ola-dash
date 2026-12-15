@@ -860,5 +860,64 @@ window.SECTIONS = (function () {
     }
   };
 
-  return { "launch-plan": launch, "profitability": profit, "consultation": consult,"flex": flex,"out-of-stocks": stock, "product-guide": guide, "bond-games": games, "event-dates": events, "order-form": order, "pos": pos };
+  /* ---------- 12. Quarterly Marketing Plan ----------
+     marketing.json (built at publish): this quarter and the next (Mar-May, Jun-Aug, Sep-Nov, Dec-Feb), only rows the team marks for salons,
+     salon dates only (never retailer dates or exclusivity). Stock watch = live stock.json, this quarter only. */
+  const MON3 = MONTHS.map(m => m.slice(0, 3));
+  const range = (a, b) => {
+    const s = parse(a), e = parse(b); if (!s) return "";
+    if (!e || +e === +s) return `${s.getDate()} ${MON3[s.getMonth()]} ${s.getFullYear()}`;
+    if (s.getFullYear() !== e.getFullYear()) return `${s.getDate()} ${MON3[s.getMonth()]} ${s.getFullYear()} – ${e.getDate()} ${MON3[e.getMonth()]} ${e.getFullYear()}`;
+    if (s.getMonth() !== e.getMonth()) return `${s.getDate()} ${MON3[s.getMonth()]} – ${e.getDate()} ${MON3[e.getMonth()]} ${e.getFullYear()}`;
+    return `${s.getDate()}–${e.getDate()} ${MON3[e.getMonth()]} ${e.getFullYear()}`;
+  };
+  const marketing = {
+    title: "Quarterly Marketing Plan",
+    async render(el, h) {
+      const [j, st] = await Promise.all([h.json("data/marketing.json"), h.json("data/stock.json")]);
+      if (!j) return h.failed(el);
+      const now = today();
+      const Q = (j.quarters || []).filter(q => parse(q.end) >= now);           // a quarter that has ended drops off by itself
+      const live = (j.items || []).filter(x => (parse(x.end) || parse(x.start)) >= now);
+      const stock = ((st && st.items) || []).filter(x => x.status === "out" || x.status === "low");
+      const SEC = [["launch", "Launches"], ["promo", "Promotions"], ["event", "Events"]];
+      const ask = x => {
+        const who = salon ? ` (${salon})` : "";
+        if (x.status === "out") return `Hi${who}, ${x.name} is out of stock. When will it be back, and what can I use instead?`;
+        if (x.status === "low") return `Hi${who}, I see ${x.name} is running low. Please help me order before it runs out.`;
+        if (x.type === "event") return `Hi${who}, please tell me more about ${x.name} (${range(x.start, x.end)}) and how to attend.`;
+        return `Hi${who}, please tell me more about the ${x.name} ${x.type === "launch" ? "launch" : "promotion"} and how to take part.`;
+      };
+      const card = (x, i, what) => `<li class="card mk"><div class="row top">${pic(x.image, "", "pic sm")}<div class="grow">
+          <p class="eyebrow red" style="margin:0">${h.esc(what)}</p><b>${h.esc(x.name)}</b>
+          ${x.desc ? `<p class="small" style="margin:2px 0 0">${h.esc(x.desc)}</p>` : ""}
+          ${x.products && x.products.length ? `<p class="small muted" style="margin:2px 0 0">${h.esc(x.products.join(" · "))}</p>` : ""}</div></div>
+        <div class="acts" style="margin-top:10px"><button class="btn ghost sm" type="button" data-ask="${i}">Ask my rep</button></div></li>`;
+      if (!Q.length) { el.innerHTML = `<div class="card"><p>The new marketing plan is on its way.</p></div>`; return; }
+      el.innerHTML = `${updated(j)}<div class="seg" role="radiogroup" aria-label="Quarter">${Q.map((q, i) => `<label><input type="radio" name="mkQ" value="${i}" ${i ? "" : "checked"}><span>${h.esc(q.label)}</span></label>`).join("")}</div>
+        <div class="mkBody"></div>`;
+      let asks = [];
+      function show(qi) {
+        const q = Q[qi], qs = parse(q.start), qe = parse(q.end);
+        const inQ = live.filter(x => { const s = parse(x.start), e = parse(x.end) || s; return s <= qe && e >= qs; });
+        const sw = qi === 0 ? stock : [];
+        asks = [];
+        const add = x => { asks.push(x); return asks.length - 1; };
+        let html = "";
+        for (const [k, title] of SEC) {
+          const list = inQ.filter(x => x.type === k); if (!list.length) continue;
+          html += `<h2 class="sec">${title}</h2><ul class="cards">${list.map(x => card(x, add(x), range(x.start, x.end))).join("")}</ul>`;
+        }
+        if (sw.length) html += `<h2 class="sec">Stock watch</h2><ul class="cards">${sw.map(x => card({ ...x, desc: x.status === "out" ? (x.expected ? `Expected back in ${x.expected}.` : "Return date to be confirmed.") : "Running low: order now." }, add(x), x.status === "out" ? "Out of stock" : "Low stock")).join("")}</ul>`;
+        if (!html) html = `<div class="card" style="margin-top:12px"><p style="margin:0">Nothing planned for ${h.esc(q.label)} yet. Your rep will share news as it comes.</p></div>`;
+        if (q.pdf) html += `<div class="acts" style="margin-top:16px"><a class="btn sm" href="${h.esc(q.pdf.url)}" download>Download ${h.esc(q.label)} (PDF, ${q.pdf.kb} KB)</a></div>`;
+        el.querySelector(".mkBody").innerHTML = html;
+      }
+      el.addEventListener("change", e => { if (e.target.name === "mkQ") show(+e.target.value); });
+      el.addEventListener("click", e => { const b = e.target.closest("[data-ask]"); if (b) h.openWa(ask(asks[+b.dataset.ask])); });
+      show(0);
+    }
+  };
+
+  return { "marketing-plan": marketing, "launch-plan": launch, "profitability": profit, "consultation": consult,"flex": flex,"out-of-stocks": stock, "product-guide": guide, "bond-games": games, "event-dates": events, "order-form": order, "pos": pos };
 })();

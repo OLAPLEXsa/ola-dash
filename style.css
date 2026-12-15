@@ -239,3 +239,4 @@ fieldset.field legend{padding:0;margin-bottom:6px}
 .istrip a{flex:none}.istrip img{width:72px;height:72px;object-fit:cover;border-radius:10px;background:var(--pale);display:block}
 .ip .row{align-items:center;gap:10px}
 .linkbtn{background:none;border:0;padding:8px 0;color:var(--dark);text-decoration:underline;cursor:pointer;font:inherit}
+.mk .eyebrow.red{color:var(--red)}
