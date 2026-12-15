@@ -605,5 +605,92 @@ window.SECTIONS = (function () {
     }
   };
 
-  return { "consultation": consult, "flex": flex,"out-of-stocks": stock, "product-guide": guide, "bond-games": games, "event-dates": events, "order-form": order, "pos": pos };
+  /* ---------- 11. Profitability Guide ----------
+     A live calculator. PRIVACY: nothing typed here is stored or sent. No storage, no cookies, no requests after the
+     two data files load; the numbers live only in the inputs on this page and vanish when it closes or reloads. */
+  const RR = v => (v < 0 ? "−R" : "R") + Math.round(Math.abs(v)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  const R2 = v => (v < 0 ? "−" : "") + R(Math.abs(v));
+  const num = s => { const n = parseFloat(String(s || "").replace(/[R\s]/gi, "").replace(",", ".")); return isFinite(n) && n >= 0 ? n : null; };
+  const profit = {
+    title: "Profitability Guide",
+    async render(el, h) {
+      const j = await h.json("data/profit.json");
+      if (!j || !(j.services || []).length) return h.failed(el);
+      const S = j.services, P = j.retail || [];
+      const byCode = Object.fromEntries(P.map(p => [p.code, p]));
+      const inp = (cls, ph, label) => `<label class="field pf"><span class="eyebrow">${label}</span><input class="${cls}" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="${ph}"></label>`;
+      const pct = v => `${Math.round(v * 100)}%`;
+      const meter = (cost, price) => {
+        const c = price > 0 ? Math.min(100, cost / price * 100) : 100;
+        return `<div class="meter" aria-hidden="true"><i class="m-cost" style="width:${c}%"></i><i class="m-prof" style="width:${100 - c}%"></i></div>
+          <p class="mlab small"><span><b class="dot g"></b>Product cost</span><span><b class="dot r"></b>Your profit</span></p>`;
+      };
+      el.innerHTML = `<p class="privacy"><b>Your numbers stay on your phone. Nothing is saved or sent.</b> Everything clears when you close or refresh this page.</p>
+        <div class="card"><p class="eyebrow" style="margin:0 0 8px">I count my services per</p>
+          <div class="seg" role="radiogroup"><label><input type="radio" name="pfPer" value="week" checked><span>Week</span></label><label><input type="radio" name="pfPer" value="month"><span>Month</span></label></div>
+          <p class="muted small" style="margin:8px 0 0">Costs are OLAPLEX trade prices (PTT) from the ${h.esc(j.month || "current")} price list, incl. VAT, as in the OLAPLEX Profitability Guide.</p></div>
+        <h2 class="sec">Salon services</h2>
+        <ul class="cards">${S.map((s, i) => {
+          const app = s.cost / s.apps, sug = app * s.markup / 100;
+          return `<li class="card pfc" data-i="${i}">
+            <div class="row top">${pic(s.image, "", "pic sm")}<div class="grow"><b>${h.esc(s.name)}</b>
+              <p class="small muted" style="margin:2px 0 0">${h.esc(s.product)}: ${R(s.cost)} · ${s.apps} applications${s.appsNote && s.appsNote !== String(s.apps) ? ` (guide: ${h.esc(s.appsNote)})` : ""}</p>${s.note ? `<p class="small" style="margin:4px 0 0">${h.esc(s.note)}</p>` : ""}</div></div>
+            <p class="sug">Suggested salon price <b>${RR(sug)}</b> <span class="small muted">mark-up ${s.markup}% (${s.markup / 100}× cost, ${pct(1 - 100 / s.markup)} margin)</span></p>
+            <div class="two">${inp("pPrice", RR(sug).replace("R", "R "), "Your service price")}${inp("pCount", "0", `Services per <span class="perw">week</span>`)}</div>
+            <div class="out"></div></li>`; }).join("")}</ul>
+        <h2 class="sec">Retail</h2>
+        <div class="card"><label class="field" for="pfAdd"><span class="eyebrow">Add a product you sell</span>
+          <select id="pfAdd"><option value="">Choose a product…</option>${P.map(p => `<option value="${h.esc(p.code)}">${h.esc(p.name)}</option>`).join("")}</select></label>
+          <p class="muted small" style="margin:6px 0 0">Type how many you sell a month. Leave the price blank if you sell at the recommended retail price (RSP).</p></div>
+        <ul class="cards rlist" style="margin-top:10px"></ul>
+        <div class="card dark tot"></div>
+        <button class="obar pbar" type="button" aria-live="polite"><span>Your OLAPLEX profit</span><b class="pbv">R0 / month</b></button>
+        <p class="muted small">Suggested prices follow the OLAPLEX Profitability Guide (April 2026). Your own prices and costs (rent, staff, time) will change the real picture.</p>`;
+      const perOf = () => el.querySelector('input[name="pfPer"]:checked').value;
+      const monthly = n => perOf() === "week" ? n * 52 / 12 : n;
+      const rl = el.querySelector(".rlist");
+
+      function calc() {
+        let svc = 0, ret = 0;
+        el.querySelectorAll(".perw").forEach(x => { x.textContent = perOf(); });
+        el.querySelectorAll(".pfc[data-i]").forEach(li => {
+          const s = S[+li.dataset.i], app = s.cost / s.apps, sug = app * s.markup / 100;
+          const own = num(li.querySelector(".pPrice").value), price = own != null ? own : sug, cnt = num(li.querySelector(".pCount").value) || 0;
+          const pr = price - app, m = price > 0 ? pr / price : 0, mon = pr * monthly(cnt);
+          svc += mon;
+          li.querySelector(".out").innerHTML = `${meter(app, price)}
+            <dl class="tots"><dt>Cost per application</dt><dd>${R2(app)}</dd><dt>Profit per service</dt><dd class="${pr < 0 ? "neg" : ""}">${R2(pr)}</dd>
+              <dt>Margin</dt><dd class="${pr < 0 ? "neg" : ""}">${pct(m)}</dd><dt><b>Profit per month</b></dt><dd><b>${RR(mon)}</b></dd><dt>Profit per year</dt><dd>${RR(mon * 12)}</dd></dl>
+            <p class="small muted" style="margin:0">Per kit at this price: revenue ${RR(price * s.apps)}, profit ${RR(pr * s.apps)}.${own == null ? " Using the suggested price." : ""}</p>`;
+        });
+        rl.querySelectorAll("li").forEach(li => {
+          const p = byCode[li.dataset.code], own = num(li.querySelector(".pPrice").value), price = own != null ? own : p.rsp, u = num(li.querySelector(".pCount").value) || 0;
+          const pr = price - p.ptt, mon = pr * u;
+          ret += mon;
+          li.querySelector(".out").innerHTML = `${meter(p.ptt, price)}<dl class="tots"><dt>Profit per unit</dt><dd class="${pr < 0 ? "neg" : ""}">${R2(pr)}</dd><dt>Margin</dt><dd class="${pr < 0 ? "neg" : ""}">${pct(price > 0 ? pr / price : 0)}</dd><dt><b>Profit per month</b></dt><dd><b>${RR(mon)}</b></dd></dl>`;
+        });
+        const all = svc + ret, mx = Math.max(Math.abs(svc), Math.abs(ret), 1);
+        el.querySelector(".tot").innerHTML = `<p class="eyebrow" style="margin:0">Your OLAPLEX profit</p>
+          <p class="big">${RR(all)} <span>per month</span></p><p class="big2">${RR(all * 12)} <span>per year</span></p>
+          <div class="tbar"><span>Services</span><i style="width:${Math.max(0, svc) / mx * 100}%"></i><b>${RR(svc)}</b></div>
+          <div class="tbar"><span>Retail</span><i style="width:${Math.max(0, ret) / mx * 100}%"></i><b>${RR(ret)}</b></div>`;
+        el.querySelector(".pbv").textContent = `${RR(all)} / month`;
+      }
+      function addRetail(code) {
+        const p = byCode[code]; if (!p || rl.querySelector(`[data-code="${code}"]`)) return;
+        const li = document.createElement("li"); li.className = "card pfc"; li.dataset.code = code;
+        li.innerHTML = `<div class="row top">${pic(p.image, "", "pic sm")}<div class="grow"><b>${h.esc(p.name)}</b>
+            <p class="small muted" style="margin:2px 0 0">Cost ${R(p.ptt)} · RSP ${R(p.rsp)}</p>${p.note ? `<p class="small" style="margin:2px 0 0">${h.esc(p.note)}</p>` : ""}</div>
+            <button class="btn ghost sm" type="button" data-rm aria-label="Remove ${h.esc(p.name)}">Remove</button></div>
+          <div class="two">${inp("pCount", "0", "Units sold a month")}${inp("pPrice", RR(p.rsp).replace("R", "R "), "Your price (optional)")}</div><div class="out"></div>`;
+        rl.appendChild(li); calc(); li.querySelector(".pCount").focus();
+      }
+      el.addEventListener("input", calc);
+      el.addEventListener("change", e => { if (e.target.id === "pfAdd") { addRetail(e.target.value); e.target.value = ""; } else calc(); });
+      el.addEventListener("click", e => { if (e.target.closest(".pbar")) { el.querySelector(".tot").scrollIntoView({ behavior: "smooth", block: "center" }); return; } const b = e.target.closest("[data-rm]"); if (b) { b.closest("li").remove(); calc(); } });
+      calc();
+    }
+  };
+
+  return { "profitability": profit, "consultation": consult,"flex": flex,"out-of-stocks": stock, "product-guide": guide, "bond-games": games, "event-dates": events, "order-form": order, "pos": pos };
 })();

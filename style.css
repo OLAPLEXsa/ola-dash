@@ -208,3 +208,18 @@ fieldset.field legend{padding:0;margin-bottom:6px}
 .qnav{display:flex;justify-content:space-between;gap:10px;margin-top:16px}.qnav .btn{min-width:120px}
 .rstep{margin:16px 0 8px}
 .cprod{padding:10px;border:1px solid var(--line);border-radius:12px;gap:12px;background:var(--white)}
+/* Stage 5: profitability calculator (nothing typed is ever stored or sent) */
+.privacy{margin:0 0 12px;padding:12px 14px;border-radius:12px;background:var(--black);color:var(--white);font-size:.9375rem;line-height:1.4}
+.privacy b{display:block}
+.pfc .sug{margin:12px 0 6px}
+.pf input{font-variant-numeric:tabular-nums}
+.meter{display:flex;height:12px;border-radius:999px;overflow:hidden;background:var(--line);margin:12px 0 4px}
+.meter i{display:block;height:100%;transition:width .2s}.m-cost{background:var(--mid)}.m-prof{background:var(--red)}
+.mlab{display:flex;gap:14px;margin:0;color:var(--dark)}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:0}.dot.g{background:var(--mid)}.dot.r{background:var(--red)}
+.neg{color:var(--red)}
+.card.dark{background:var(--black);color:var(--white)}.card.dark .eyebrow{color:var(--mid)}
+.tot{margin-top:16px}
+.pbar{width:100%;border:0;font:inherit;text-align:left;cursor:pointer}.pbar b{font-size:1.0625rem;font-variant-numeric:tabular-nums;padding:10px 14px 10px 0}
+.tot .big{font-size:1.75rem;font-weight:800;margin:4px 0 0;line-height:1.1}.tot .big2{font-size:1rem;margin:2px 0 10px}.tot .big span,.tot .big2 span{font-size:.875rem;font-weight:400;color:var(--mid)}
+.tbar{display:grid;grid-template-columns:64px 1fr auto;align-items:center;gap:8px;font-size:.8125rem;margin-top:4px}
+.tbar i{display:block;height:8px;border-radius:999px;background:var(--red);min-width:2px}.tbar b{font-variant-numeric:tabular-nums}
