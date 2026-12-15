@@ -381,5 +381,101 @@ window.SECTIONS = (function () {
     }
   };
 
-  return { "out-of-stocks": stock, "product-guide": guide, "bond-games": games, "event-dates": events, "order-form": order, "pos": pos };
+  /* ---------- 1. Flex With OLAPLEX: book a Flex Day (from "FLEX WITH OLAPLEX.pdf") ---------- */
+  const GOALS = [
+    ["Chemistry Workshop (Professional)", "The science of bond building, and how to use OLAPLEX in every colour and lightening service."],
+    ["Retail Education", "How to recommend take-home OLAPLEX so every client leaves with the right products."],
+    ["Reactivation", "Re-energise your team and bring OLAPLEX back into your daily services."],
+    ["New Launch", "Get your team ready to talk about and sell the newest OLAPLEX products."],
+    ["Brand Love", "The OLAPLEX story and science, so your team loves the brand and shares it."],
+    ["Up Sell, Sell Out", "Turn every service into an add-on treatment and a take-home sale."]
+  ];
+  const GIVES = ["10 free samples (while stocks last)", "A personalised social media / WhatsApp invite for your clients", "Treatment and product to use on the day", "An OLAPLEX representative to assist on the day"];
+  const COMMIT = ["Our shelves will be fully stocked", "We have the full range backbar", "Clients will be booked at least 2 weeks in advance to fill the seats"];
+  const flexState = { goals: new Set(), contact: "", cell: "", d1: "", d2: "", time: "", notes: "", ok: [false, false, false] };
+  const flex = {
+    title: "Flex With OLAPLEX",
+    render(el, h) {
+      const S = flexState;
+      const tmr = today(); tmr.setDate(tmr.getDate() + 1);
+      const min = `${tmr.getFullYear()}-${String(tmr.getMonth() + 1).padStart(2, "0")}-${String(tmr.getDate()).padStart(2, "0")}`;
+      const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+      const nice = s => { const d = parse(s); return d ? `${DAYS[d.getDay()]} ${fmt(d)}` : ""; };
+      el.innerHTML = `
+        <p class="lead2">Book an OLAPLEX educator for a treatment day in your salon. Choose what you want to achieve, pick two dates, and send the request to your rep or OLAPLEX educator on WhatsApp.</p>
+        <form class="flex" novalidate>
+        <section class="card step-c"><p class="eyebrow red">Step 1</p><h2>What do you want to achieve?</h2><p class="muted small">Choose one or more.</p>
+          <ul class="goals">${GOALS.map(([t, d], i) => `<li><label class="row top" for="fg${i}"><input type="checkbox" id="fg${i}" value="${i}"${S.goals.has(i) ? " checked" : ""}>
+            <span><b>${h.esc(t)}</b><span class="small muted block">${h.esc(d)}</span></span></label></li>`).join("")}</ul></section>
+
+        <section class="card step-c"><p class="eyebrow red">Step 2</p><h2>Salon details</h2>
+          ${salonBox(h, "salonFlex")}
+          <label class="field" for="fContact"><span class="eyebrow">Contact person</span><input id="fContact" type="text" maxlength="60" autocomplete="name" value="${h.esc(S.contact)}"></label>
+          <label class="field" for="fCell"><span class="eyebrow">Contact cell number (optional)</span><input id="fCell" type="tel" maxlength="20" autocomplete="tel" inputmode="tel" value="${h.esc(S.cell)}"></label>
+          <div class="two">
+            <label class="field" for="fD1"><span class="eyebrow">Preferred date</span><input id="fD1" type="date" min="${min}" value="${h.esc(S.d1)}"></label>
+            <label class="field" for="fD2"><span class="eyebrow">Second choice</span><input id="fD2" type="date" min="${min}" value="${h.esc(S.d2)}"></label>
+          </div>
+          <label class="field" for="fTime"><span class="eyebrow">Preferred start time</span><input id="fTime" type="time" step="900" min="06:00" max="20:00" value="${h.esc(S.time)}"></label>
+          <p class="muted small">These are requested dates. Your rep or OLAPLEX educator will confirm from the educator's diary.</p></section>
+
+        <section class="card step-c"><p class="eyebrow red">Step 3</p><h2>Notes before the treatment day</h2>
+          <label class="field" for="fNotes"><span class="eyebrow">Optional</span><textarea id="fNotes" rows="3" maxlength="500" placeholder="e.g. number of stylists, services you'd like to focus on">${h.esc(S.notes)}</textarea></label></section>
+
+        <section class="card step-c dark"><p class="eyebrow">Step 4</p><h2>What OLAPLEX gives you</h2>
+          <ul class="ticks">${GIVES.map(g => `<li>${h.esc(g)}</li>`).join("")}</ul></section>
+
+        <section class="card step-c"><p class="eyebrow red">Step 5</p><h2>Your salon commitment</h2>
+          <p class="why">Education sells best when the product is on the shelf on the day.</p>
+          <p class="muted small">Tick all three to book. The educator comes in to help you sell, so your shelf needs to be ready.</p>
+          <ul class="goals commits">${COMMIT.map((c, i) => `<li><label class="row" for="fc${i}"><input type="checkbox" id="fc${i}"${S.ok[i] ? " checked" : ""}><b>${h.esc(c)}</b></label></li>`).join("")}</ul>
+          <p class="small">Need to stock up first? <a href="#order-form">Open the Order Form &amp; Price List</a>.</p></section>
+
+        <section class="card step-c"><p class="eyebrow red">Step 6</p><h2>Send your booking request</h2>
+          <p class="gate small" aria-live="polite"></p>
+          <div class="acts"><button class="btn" type="button" data-wa>Send booking request</button>
+            <button class="btn ghost sm" type="button" data-copy>Copy</button><button class="btn ghost sm" type="button" data-mail>Email</button></div>
+          <p class="muted small">Opens WhatsApp so you can choose your rep or educator. Nothing is saved: your request clears when you close this page.</p></section>
+        </form>`;
+      const f = el.querySelector(".flex"), $ = id => el.querySelector("#" + id);
+      const sIn = wireSalon(el, "salonFlex");
+      const btns = [...f.querySelectorAll("[data-wa],[data-copy],[data-mail]")], gate = f.querySelector(".gate");
+      const allOk = () => S.ok.every(Boolean);
+      const sync = () => {
+        btns.forEach(b => { b.disabled = !allOk(); });
+        const left = S.ok.filter(x => !x).length;
+        gate.textContent = left ? `Tick all three commitments in step 5 to send (${left} still to tick).` : "All set. Your request is ready to send.";
+        gate.classList.toggle("ok", !left);
+      };
+      f.addEventListener("change", e => {
+        const t = e.target;
+        if (/^fg\d$/.test(t.id)) { t.checked ? S.goals.add(+t.value) : S.goals.delete(+t.value); }
+        if (/^fc\d$/.test(t.id)) { S.ok[+t.id.slice(2)] = t.checked; sync(); }
+      });
+      [["fContact", "contact"], ["fCell", "cell"], ["fD1", "d1"], ["fD2", "d2"], ["fTime", "time"], ["fNotes", "notes"]].forEach(([id, k]) => {
+        const i = $(id); i.addEventListener("input", () => { S[k] = i.value.trim(); }); i.addEventListener("change", () => { S[k] = i.value.trim(); });
+      });
+      const bad = (i, msg) => { i.focus(); i.classList.add("bad"); setTimeout(() => i.classList.remove("bad"), 1600); h.toast(msg); return null; };
+      const msg = () => {
+        if (!allOk()) { h.toast("Tick all three salon commitments first."); return null; }
+        if (!S.goals.size) { f.querySelector("#fg0").focus(); h.toast("Choose at least one thing to achieve (step 1)."); return null; }
+        if (!needSalon(h, sIn)) return null;
+        if (!S.contact) return bad($("fContact"), "Type a contact person.");
+        for (const [k, id] of [["d1", "fD1"], ["d2", "fD2"]]) {
+          if (k === "d1" && !S[k]) return bad($(id), "Choose a preferred date.");
+          if (S[k] && S[k] < min) return bad($(id), "Choose a date from tomorrow onwards.");
+        }
+        return [`OLAPLEX FLEX DAY BOOKING REQUEST`, `Salon: ${salon}`, `Contact: ${S.contact}${S.cell ? " (" + S.cell + ")" : ""}`,
+          `Preferred date: ${nice(S.d1)}`, ...(S.d2 ? [`Second choice: ${nice(S.d2)}`] : []), ...(S.time ? [`Preferred start time: ${S.time}`] : []), ``,
+          `What we want to achieve:`, ...[...S.goals].sort().map(i => `• ${GOALS[i][0]}`),
+          ...(S.notes ? [``, `Notes before the treatment day: ${S.notes}`] : []), ``,
+          `Our salon commitment:`, ...COMMIT.map(c => `✓ ${c}`), ``,
+          `Please confirm the date from the educator's diary. Thank you!`].join("\n");
+      };
+      h.shareButtons(f, msg, "OLAPLEX Flex Day booking request");
+      sync();
+    }
+  };
+
+  return { "flex": flex, "out-of-stocks": stock, "product-guide": guide, "bond-games": games, "event-dates": events, "order-form": order, "pos": pos };
 })();

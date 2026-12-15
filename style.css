@@ -163,6 +163,35 @@ fieldset.field legend{padding:0;margin-bottom:6px}
 .pos input[type=checkbox]{width:22px;height:22px;accent-color:var(--black);flex:none;margin-top:2px}
 .pos label{cursor:pointer}
 .pos .exp{margin-top:6px}
+/* flex with olaplex */
+.lead2{margin:0 0 16px;color:#3a3835}
+.red{color:var(--red)}
+.step-c{margin-top:10px}.step-c>.eyebrow{margin:0 0 6px}.step-c h2{margin-bottom:4px}
+.step-c.dark{background:var(--black);color:var(--white)}.step-c.dark .eyebrow{color:var(--mid)}
+.goals{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}
+.goals label{cursor:pointer;padding:10px;border:1px solid var(--line);border-radius:12px;gap:12px}
+.goals label:has(input:checked){border-color:var(--black);background:var(--grey)}
+.goals input[type=checkbox]{width:22px;height:22px;accent-color:var(--black);flex:none;margin-top:1px}
+.commits b{font-weight:700}
+.ticks{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:10px}
+.ticks li{display:flex;gap:10px;align-items:flex-start}.ticks li::before{content:"";flex:none;width:10px;height:10px;border-radius:50%;background:var(--red);margin-top:6px}
+.why{font-weight:800;font-size:1.0625rem;margin:6px 0 4px}
+.gate{margin:4px 0 0;color:var(--red);font-family:var(--mono);font-size:.75rem;letter-spacing:.03em}.gate.ok{color:var(--black)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.field input[type=date],.field input[type=time]{-webkit-appearance:none;appearance:none;min-width:0}
+.btn:disabled{background:var(--mid);color:var(--white);cursor:not-allowed;transform:none}
+.btn.ghost:disabled{background:transparent;color:var(--mid);border-color:var(--mid)}
+/* team: flex day reports */
+.sig{position:relative;border:1px solid var(--line);border-radius:12px;background:var(--white);touch-action:none}
+.sig canvas{display:block;width:100%;height:160px;touch-action:none;cursor:crosshair}
+.sig .clr{position:absolute;top:6px;right:6px}
+.sig::after{content:"Sign here";position:absolute;left:14px;bottom:10px;font-family:var(--mono);font-size:.625rem;letter-spacing:.1em;text-transform:uppercase;color:var(--mid);pointer-events:none}
+.sig.signed::after{content:none}
+.field select{font:inherit;font-size:1rem;min-height:48px;border:1px solid var(--line);border-radius:12px;padding:10px 14px;background:var(--grey);width:100%}
+.tabs{display:flex;gap:6px;margin:0 0 14px}
+.rep{display:flex;gap:12px;align-items:flex-start}
+.rep .grow p{margin:4px 0 0}
+.due{color:var(--red);font-family:var(--mono);font-size:.75rem}
 
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--black);color:var(--white);padding:12px 18px;border-radius:999px;font-size:.875rem;z-index:40;max-width:90vw;animation:up .25s}
 .foot{margin-top:40px;font-size:.75rem}
