@@ -151,6 +151,40 @@ window.SECTIONS = (function () {
     }
   };
 
+
+  /* event registration (Event Dates + Marketing Plan): "Register now · Ticket R100 per person" and a short form that
+     builds a WhatsApp to the rep. The salon's details live only in the open page. */
+  const RANDS = v => "R" + Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  const regLine = reg => reg ? `<p class="reg"><b>Register now</b> · ${reg.price > 0 ? `Ticket ${RANDS(reg.price)} per person` : "Free"}</p>` : "";
+  function regForm(h, holder, ev, when) {
+    let f = holder.querySelector(".regf");
+    if (f) { f.hidden = !f.hidden; if (!f.hidden) f.querySelector("input").focus(); return; }
+    const p = ev.reg.price || 0;
+    f = document.createElement("div"); f.className = "regf";
+    f.innerHTML = `<label class="field"><span class="eyebrow">Salon name</span><input class="rgS" type="text" autocomplete="off" maxlength="80" value="${h.esc(salon)}"></label>
+      <div class="two"><label class="field"><span class="eyebrow">Number of people</span><input class="rgN" type="number" inputmode="numeric" min="1" max="50" value="1"></label>
+        <label class="field"><span class="eyebrow">Contact person</span><input class="rgC" type="text" autocomplete="off" maxlength="60"></label></div>
+      <label class="field"><span class="eyebrow">Contact number</span><input class="rgT" type="tel" inputmode="tel" autocomplete="off" maxlength="20"></label>
+      <p class="rgTot small"></p>
+      <div class="acts"><button class="btn" type="button" data-rgwa>Send registration on WhatsApp</button><button class="btn ghost sm" type="button" data-rgcopy>Copy text</button></div>
+      <p class="muted small">Opens WhatsApp so you can choose your rep. Your rep confirms your booking. Nothing is saved.</p>`;
+    holder.appendChild(f);
+    const $ = s => f.querySelector(s), n = () => Math.max(0, Math.floor(+$(".rgN").value || 0));
+    const tot = () => { $(".rgTot").innerHTML = p > 0 ? `<b>${n()} × ${RANDS(p)} = ${RANDS(n() * p)}</b>` : `<b>Free</b> · ${n()} ${n() === 1 ? "person" : "people"}`; };
+    const msg = () => {
+      const s = $(".rgS").value.trim(), c = $(".rgC").value.trim(), t = $(".rgT").value.trim();
+      for (const [el, ok] of [[$(".rgS"), s], [$(".rgN"), n() > 0], [$(".rgC"), c], [$(".rgT"), /\d{9,}/.test(t.replace(/\D/g, ""))]]) el.classList.toggle("bad", !ok);
+      if (!s || n() < 1 || !c || !/\d{9,}/.test(t.replace(/\D/g, ""))) { h.toast("Please fill in all four boxes (a full contact number)."); return null; }
+      salon = s;
+      return [`Hi! We'd like to register for ${ev.name || ev.title} (${when}).`, ``, `Salon: ${s}`, `Number of people: ${n()}`, `Contact person: ${c}`, `Contact number: ${t}`,
+        p > 0 ? `Tickets: ${n()} × ${RANDS(p)} = ${RANDS(n() * p)}` : `Tickets: free`, ``, `Please confirm our booking${p > 0 ? " and how to pay" : ""}. Thank you!`].join("\n");
+    };
+    f.addEventListener("input", tot);
+    $("[data-rgwa]").addEventListener("click", () => { const m = msg(); if (m) h.openWa(m); });
+    $("[data-rgcopy]").addEventListener("click", () => { const m = msg(); if (m) h.copy(m); });
+    tot(); $(".rgS").value ? $(".rgC").focus() : $(".rgS").focus();
+  }
+
   /* ---------- 2. Event Dates ---------- */
   const events = {
     title: "Event Dates",
@@ -174,9 +208,10 @@ window.SECTIONS = (function () {
         <ul class="cards evs">${list.map((e, i) => { const d = parse(e.date); return `<li class="card ev">
             <div class="day"><b>${d.getDate()}</b><span class="eyebrow">${MONTHS[d.getMonth()].slice(0, 3)}</span></div>
             <div class="grow"><b>${h.esc(e.title)}</b><p class="muted small">${h.esc(when(e))}${e.type ? " · " + h.esc(e.type) : ""}${e.venue ? " · " + h.esc(e.venue) : ""}</p>
-              <button class="btn sm" type="button" data-ev="${i}">Ask about this event</button></div></li>`; }).join("")}</ul>${updated(j)}`;
+              ${regLine(e.reg)}<div class="acts" style="margin-top:8px">${e.reg ? `<button class="btn sm" type="button" data-reg="${i}">Register</button>` : ""}<button class="btn ${e.reg ? "ghost " : ""}sm" type="button" data-ev="${i}">Ask about this event</button></div></div></li>`; }).join("")}</ul>${updated(j)}`;
       const input = wireSalon(el, "salonEv");
       el.querySelector(".evs").addEventListener("click", e => {
+        const r = e.target.closest("[data-reg]"); if (r) { const ev = list[+r.dataset.reg]; return regForm(h, r.closest(".grow"), ev, when(ev)); }
         const b = e.target.closest("[data-ev]"); if (!b) return;
         const ev = list[+b.dataset.ev];
         if (needSalon(h, input)) h.openWa(`Hi! ${salon} would like to know more about ${ev.title} on ${when(ev)}. Thank you!`);
@@ -892,7 +927,7 @@ window.SECTIONS = (function () {
           <p class="eyebrow red" style="margin:0">${h.esc(what)}</p><b>${h.esc(x.name)}</b>
           ${x.desc ? `<p class="small" style="margin:2px 0 0">${h.esc(x.desc)}</p>` : ""}
           ${x.products && x.products.length ? `<p class="small muted" style="margin:2px 0 0">${h.esc(x.products.join(" · "))}</p>` : ""}</div></div>
-        <div class="acts" style="margin-top:10px"><button class="btn ghost sm" type="button" data-ask="${i}">Ask my rep</button></div></li>`;
+        ${regLine(x.reg)}<div class="acts" style="margin-top:10px">${x.reg ? `<button class="btn sm" type="button" data-reg="${i}">Register</button>` : ""}<button class="btn ghost sm" type="button" data-ask="${i}">Ask my rep</button></div></li>`;
       if (!Q.length) { el.innerHTML = `<div class="card"><p>The new marketing plan is on its way.</p></div>`; return; }
       el.innerHTML = `${updated(j)}<div class="seg" role="radiogroup" aria-label="Quarter">${Q.map((q, i) => `<label><input type="radio" name="mkQ" value="${i}" ${i ? "" : "checked"}><span>${h.esc(q.label)}</span></label>`).join("")}</div>
         <div class="mkBody"></div>`;
@@ -914,7 +949,10 @@ window.SECTIONS = (function () {
         el.querySelector(".mkBody").innerHTML = html;
       }
       el.addEventListener("change", e => { if (e.target.name === "mkQ") show(+e.target.value); });
-      el.addEventListener("click", e => { const b = e.target.closest("[data-ask]"); if (b) h.openWa(ask(asks[+b.dataset.ask])); });
+      el.addEventListener("click", e => {
+        const r = e.target.closest("[data-reg]"); if (r) { const x = asks[+r.dataset.reg]; return regForm(h, r.closest(".mk"), x, range(x.start, x.end)); }
+        const b = e.target.closest("[data-ask]"); if (b) h.openWa(ask(asks[+b.dataset.ask]));
+      });
       show(0);
     }
   };
