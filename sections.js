@@ -957,5 +957,357 @@ window.SECTIONS = (function () {
     }
   };
 
-  return { "marketing-plan": marketing, "launch-plan": launch, "profitability": profit, "consultation": consult,"flex": flex,"out-of-stocks": stock, "product-guide": guide, "bond-games": games, "event-dates": events, "order-form": order, "pos": pos };
+
+  /* ---------- 5. Bond Lab (8A: experiments) ----------
+     lab.json (built at publish from Bond Lab.xlsx): one experiment per row; "type" picks the interactive set-up below.
+     Progress is kept on this phone only (localStorage ola_lab_done, experiment ids). Nothing is sent. */
+  const LAB_KEY = "ola_lab_done";
+  const labDone = () => { try { return new Set(JSON.parse(localStorage.getItem(LAB_KEY) || "[]")); } catch (e) { return new Set(); } };
+  const labSave = s => { try { localStorage.setItem(LAB_KEY, JSON.stringify([...s])); } catch (e) { } };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const rnd = (seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647)(7);
+  const gaugeHtml = (id, title, lo, hi) => `<div class="lg" id="${id}"><svg viewBox="0 0 120 68" aria-hidden="true">
+      <path d="M10 62A50 50 0 0 1 110 62" class="garc"/><path d="M10 62A50 50 0 0 1 110 62" class="gfill" pathLength="100" stroke-dasharray="0 100"/>
+      ${[0, 1, 2, 3, 4].map(i => { const a = Math.PI * (1 - i / 4); return `<line x1="${60 + 41 * Math.cos(a)}" y1="${62 - 41 * Math.sin(a)}" x2="${60 + 46 * Math.cos(a)}" y2="${62 - 46 * Math.sin(a)}" class="gtick"/>`; }).join("")}
+      <line x1="60" y1="62" x2="60" y2="22" class="gneedle"/><circle cx="60" cy="62" r="4.5"/></svg>
+      <b class="gval">–</b><span class="eyebrow">${title}</span><span class="gends"><i>${lo}</i><i>${hi}</i></span></div>`;
+  function setGauge(root, id, f, txt) {
+    const g = root.querySelector("#" + id); if (!g) return; f = Math.max(0, Math.min(1, f));
+    g.querySelector(".gneedle").style.transform = `rotate(${-90 + 180 * f}deg)`;
+    g.querySelector(".gfill").setAttribute("stroke-dasharray", `${(f * 100).toFixed(1)} 100`);
+    if (txt != null) g.querySelector(".gval").textContent = txt;
+  }
+  function countUp(el, to, fmtN, ms = 1100) {
+    return new Promise(res => { const t0 = performance.now(); const f = t => { const k = Math.min(1, (t - t0) / ms), v = to * (1 - Math.pow(1 - k, 3)); el.textContent = fmtN(Math.round(v)); k < 1 ? requestAnimationFrame(f) : res(); }; requestAnimationFrame(f); });
+  }
+  // a strand as a path: amp = frizz, wave = defined S-waves
+  function strandD(x, y0, y1, amp, wave, seed) {
+    let d = `M${x} ${y0}`; const n = 14; let r = seed;
+    for (let i = 1; i <= n; i++) { r = (r * 9301 + 49297) % 233280; const y = y0 + (y1 - y0) * i / n, j = (r / 233280 - .5) * 2 * amp, w = wave ? Math.sin(i / n * Math.PI * 3 + seed) * wave : 0; d += ` L${(x + j + w).toFixed(1)} ${y.toFixed(1)}`; }
+    return d;
+  }
+  const status = (st, txt) => { const s = st.querySelector(".lstat"); if (s) s.innerHTML = txt; };
+  const btn = (id, label, ghost) => `<button class="btn sm${ghost ? " ghost" : ""}" type="button" id="${id}">${label}</button>`;
+
+  const LAB = {
+    /* 1. Strength rig: break bonds, pull test snaps, apply the product, pull test holds */
+    strength(st, ex, done) {
+      const N = 8;
+      st.innerHTML = `<svg viewBox="0 0 320 200" class="lsvg" aria-label="Strand in a pull tester with a magnifier on its bonds">
+          <rect x="22" y="8" width="56" height="16" rx="3" class="eq"/><line x1="50" y1="0" x2="50" y2="8" class="eqline"/>
+          <g id="sTop"><path id="sStrand" d="M50 24 L50 176" class="strand"/></g>
+          <path id="sSnap" d="M50 96 L46 104 L54 108 L50 114" class="snap" opacity="0"/>
+          <g id="sBot"><rect x="22" y="176" width="56" height="16" rx="3" class="eq"/></g>
+          <line x1="58" y1="100" x2="134" y2="100" class="eqline dash"/>
+          <circle cx="216" cy="100" r="82" class="lens"/>
+          <line x1="186" y1="34" x2="186" y2="166" class="chain"/><line x1="246" y1="34" x2="246" y2="166" class="chain"/>
+          ${Array.from({ length: N }, (_, i) => { const y = 44 + i * 16; return `<g class="rung" data-i="${i}"><line x1="186" y1="${y}" x2="214" y2="${y}"/><line x1="218" y1="${y}" x2="246" y2="${y}"/><circle cx="212" cy="${y}" r="2.6"/><circle cx="220" cy="${y}" r="2.6"/></g>`; }).join("")}
+          <text x="216" y="190" class="lbl">S–S bonds in the cortex</text>
+          <g id="sDrops"></g></svg>
+        <div class="lmeters">${gaugeHtml("gS", "Strand strength", "weaker", "stronger")}</div>
+        <p class="lstat">Step 1: damage the strand. Tap each one.</p>
+        <div class="lctl" id="sCtl">${btn("sL", "Lighten")}${btn("sH", "Heat style")}${btn("sB", "Brush")}</div>`;
+      const rungs = [...st.querySelectorAll(".rung")], ctl = st.querySelector("#sCtl");
+      const broken = new Set(), sets = { sL: [0, 3, 6], sH: [1, 4, 7], sB: [2, 5] }, names = { sL: ["Lightening", "chemical"], sH: ["Heat styling", "heat"], sB: ["Brushing", "mechanical"] };
+      const intact = () => (N - broken.size) / N;
+      setGauge(st, "gS", .62, "Healthy");
+      const after = { used: 0 };
+      ctl.addEventListener("click", async e => {
+        const b = e.target.closest("button"); if (!b || b.disabled) return;
+        if (sets[b.id]) {
+          b.disabled = true; sets[b.id].forEach(i => { broken.add(i); rungs[i].classList.add("broken"); });
+          setGauge(st, "gS", intact() * .62, "Damaged"); after.used++;
+          status(st, `${names[b.id][0]} broke ${sets[b.id].length} bonds: ${names[b.id][1]} damage.`);
+          if (after.used === 3) { await sleep(500); status(st, "Step 2: pull test. How does the damaged strand hold up?"); ctl.innerHTML = btn("sP", "Pull test"); }
+        } else if (b.id === "sP") {
+          b.disabled = true; st.querySelector("#sBot").style.transform = "translateY(8px)"; await sleep(500);
+          st.querySelector("#sStrand").classList.add("broken"); st.querySelector("#sSnap").setAttribute("opacity", "1");
+          setGauge(st, "gS", .12, "Snapped"); status(st, "Snapped. Broken disulfide bonds mean breakage.");
+          await sleep(700); ctl.innerHTML = btn("sA", `Apply ${h_esc(shortP(ex.product))}`); status(st, `Step 3: treat it with ${h_esc(shortP(ex.product))}.`);
+        } else if (b.id === "sA") {
+          b.disabled = true; st.querySelector("#sBot").style.transform = ""; st.querySelector("#sSnap").setAttribute("opacity", "0");
+          const drops = st.querySelector("#sDrops");
+          for (let k = 0; k < 4; k++) { drops.insertAdjacentHTML("beforeend", `<circle cx="${196 + k * 13}" cy="20" r="4" class="drop" style="animation-delay:${k * .12}s"/>`); }
+          await sleep(700);
+          for (const i of [...broken].sort((a, c) => a - c)) { rungs[i].classList.remove("broken"); rungs[i].classList.add("relink"); await sleep(170); }
+          broken.clear(); st.querySelector("#sStrand").classList.remove("broken");
+          setGauge(st, "gS", .62, "Repaired"); status(st, "The bonds relink. Step 4: pull test again.");
+          ctl.innerHTML = btn("sP2", "Pull test again");
+        } else if (b.id === "sP2") {
+          b.disabled = true; st.querySelector("#sBot").style.transform = "translateY(8px)"; await sleep(600);
+          setGauge(st, "gS", .96, "Stronger"); status(st, "It holds. Stronger hair.");
+          await sleep(500); st.querySelector("#sBot").style.transform = ""; ctl.innerHTML = ""; done();
+        }
+      });
+    },
+
+    /* 2. Wash test: lather both, moisture stays with the product, then brush and count broken pieces */
+    wash(st, ex, done) {
+      const beaker = (x, lab, id) => `<g><path d="M${x} 30 L${x} 140 Q${x} 156 ${x + 16} 156 L${x + 94} 156 Q${x + 110} 156 ${x + 110} 140 L${x + 110} 30" class="glass"/>
+          <rect x="${x + 3}" y="70" width="104" height="83" rx="10" class="liquid"/>
+          ${[0, 1, 2, 3, 4].map(k => `<path d="${strandD(x + 32 + k * 11, 20, 128, 0, 0, k)}" class="hair" id="${id}h${k}"/>`).join("")}
+          <g id="${id}bub"></g><text x="${x + 55}" y="174" class="lbl">${lab}</text>
+          <rect x="${x}" y="182" width="110" height="20" rx="6" class="tray"/><g id="${id}frag"></g></g>`;
+      st.innerHTML = `<svg viewBox="0 0 320 210" class="lsvg" aria-label="Two beakers: ordinary shampoo and the product">
+          ${beaker(20, "Ordinary shampoo", "wL")}${beaker(190, h_esc(shortP(ex.product)), "wR")}
+          <g id="wBrush" opacity="0"><rect x="0" y="6" width="44" height="12" rx="4" class="eq"/>${[0, 1, 2, 3, 4, 5].map(k => `<line x1="${4 + k * 7}" y1="18" x2="${4 + k * 7}" y2="26" class="eqline"/>`).join("")}</g></svg>
+        <div class="lmeters">${gaugeHtml("gL", "Ordinary", "dry", "moist")}${gaugeHtml("gR", h_esc(shortP(ex.product)), "dry", "moist")}</div>
+        <p class="lstat">Step 1: slide to lather and rinse both swatches.</p>
+        <label class="lslide"><span class="eyebrow">Wash</span><input type="range" min="0" max="100" value="0" id="wS"></label>
+        <div class="lctl" id="wCtl"></div>`;
+      setGauge(st, "gL", .8, "Hydrated"); setGauge(st, "gR", .8, "Hydrated");
+      const bub = (id, n) => { const g = st.querySelector(`#${id}bub`), x = id === "wL" ? 20 : 190; g.innerHTML = Array.from({ length: n }, (_, k) => `<circle cx="${x + 12 + (k * 37) % 88}" cy="${78 + (k * 23) % 64}" r="${3 + k % 4}" class="bubble"/>`).join(""); };
+      let washed = false;
+      st.querySelector("#wS").addEventListener("input", e => {
+        const v = +e.target.value; bub("wL", Math.round(v / 7)); bub("wR", Math.round(v / 7));
+        setGauge(st, "gL", .8 - .62 * v / 100, v > 60 ? "Stripped" : "Drying"); setGauge(st, "gR", .8 + .1 * v / 100, "Hydrated");
+        [0, 1, 2, 3, 4].forEach(k => st.querySelector(`#wLh${k}`).setAttribute("d", strandD(52 + k * 11, 20, 128, v / 100 * 3.5, 0, k + 3)));
+        if (v >= 100 && !washed) {
+          washed = true; e.target.disabled = true; bub("wL", 0); bub("wR", 0);
+          status(st, "The ordinary shampoo stripped moisture. The other cleaned without stripping. Step 2: brush both 10 times.");
+          st.querySelector("#wCtl").innerHTML = btn("wB", "Brush 10 strokes");
+          st.querySelector("#wB").onclick = brush;
+        }
+      });
+      async function brush(e) {
+        e.target.disabled = true; const br = st.querySelector("#wBrush"); br.setAttribute("opacity", "1");
+        const pct = ex.dial > 0 ? ex.dial : 50, left = 10, right = Math.round(left * (1 - pct / 100));
+        const frag = (id, x, k) => st.querySelector(`#${id}frag`).insertAdjacentHTML("beforeend", `<line x1="${x + 10 + k * 9}" y1="${186 + (k % 3) * 4}" x2="${x + 17 + k * 9}" y2="${190 + (k % 2) * 4}" class="frag"/>`);
+        let r = 0;
+        for (let s = 0; s < 10; s++) {
+          br.style.transform = `translate(${s % 2 ? 210 : 40}px, ${40 + s * 8}px)`; frag("wL", 20, s);
+          if (r < right && s % Math.ceil(10 / right) === 0) { frag("wR", 190, r); r++; }
+          status(st, `Stroke ${s + 1} of 10…`); await sleep(260);
+        }
+        while (r < right) { frag("wR", 190, r); r++; }
+        br.setAttribute("opacity", "0");
+        status(st, ex.dial > 0 ? `Broken pieces: ${left} vs ${right}. <b class="lbig" id="wN">0%</b> less breakage.` : `Broken pieces: ${left} vs ${right}. Less breakage.`);
+        if (ex.dial > 0) await countUp(st.querySelector("#wN"), ex.dial, n => n + "%");
+        st.querySelector("#wCtl").innerHTML = ""; done();
+      }
+    },
+
+    /* 3. Detangle: the comb snags on untreated hair, glides after the conditioner */
+    detangle(st, ex, done) {
+      const xs = [92, 108, 124, 140, 156, 172, 188, 204, 220];
+      st.innerHTML = `<svg viewBox="0 0 320 220" class="lsvg" aria-label="A tangled swatch and a comb">
+          <rect x="84" y="6" width="152" height="14" rx="4" class="eq"/>
+          ${xs.map((x, k) => `<path d="${strandD(x, 20, 200, 0, 0, k)}" class="hair" id="dh${k}"/>`).join("")}
+          <g id="dKnots">${[[110, 96], [150, 112], [196, 100], [128, 140], [176, 150]].map(([x, y]) => `<path d="M${x - 14} ${y} q7 -10 14 0 t14 0 q-7 10 -14 0 t-14 0" class="knot"/>`).join("")}</g>
+          <g id="dComb"><rect x="70" y="26" width="180" height="10" rx="3" class="eq"/>${Array.from({ length: 17 }, (_, k) => `<line x1="${78 + k * 10}" y1="36" x2="${78 + k * 10}" y2="46" class="eqline"/>`).join("")}</g>
+          <g id="dDrops"></g><g id="dFrag"></g></svg>
+        <div class="lmeters">${gaugeHtml("gD", "Moisture", "dry", "hydrated")}</div>
+        <p class="lstat">Step 1: drag the comb down through the dry, damaged hair.</p>
+        <label class="lslide"><span class="eyebrow">Comb</span><input type="range" min="0" max="100" value="0" id="dS"></label>
+        <div class="lctl" id="dCtl"></div>`;
+      setGauge(st, "gD", .2, "Dry");
+      const comb = st.querySelector("#dComb"), sl = st.querySelector("#dS"); let treated = false, snags = 0, finished = false;
+      sl.addEventListener("input", async () => {
+        let v = +sl.value;
+        if (!treated && v > 36) {
+          v = 36; sl.value = 36;
+          if (snags < 3) { snags++; st.querySelector("#dFrag").insertAdjacentHTML("beforeend", `<line x1="${120 + snags * 22}" y1="206" x2="${130 + snags * 22}" y2="212" class="frag"/>`); }
+          status(st, "Snag! The comb catches and hairs break.");
+          if (!st.querySelector("#dA")) { st.querySelector("#dCtl").innerHTML = btn("dA", `Apply ${h_esc(shortP(ex.product))}`); st.querySelector("#dA").onclick = apply; }
+        }
+        comb.style.transform = `translateY(${v * 1.5}px)`;
+        if (treated && v >= 100 && !finished) {
+          finished = true; sl.disabled = true;
+          status(st, ex.dial > 0 ? `It glides from root to tip. <b class="lbig" id="dN">0%</b> less breakage.` : "It glides from root to tip. Less breakage.");
+          if (ex.dial > 0) await countUp(st.querySelector("#dN"), ex.dial, n => n + "%");
+          done();
+        }
+      });
+      async function apply(e) {
+        e.target.disabled = true; sl.value = 0; comb.style.transform = "";
+        const d = st.querySelector("#dDrops");
+        [["panthenol", 120], ["glycerin", 190]].forEach(([w, x], k) => d.insertAdjacentHTML("beforeend", `<g class="dropg" style="animation-delay:${k * .25}s"><circle cx="${x}" cy="60" r="5" class="drop2"/><text x="${x}" y="50" class="lbl sm">${w}</text></g>`));
+        await sleep(900); st.querySelector("#dKnots").classList.add("gone");
+        xs.forEach((x, k) => st.querySelector(`#dh${k}`).setAttribute("d", strandD(x, 20, 200, 0, 0, k)));
+        setGauge(st, "gD", .9, "Hydrated"); treated = true;
+        status(st, "Panthenol and glycerin draw moisture in. Step 2: comb again."); e.target.remove();
+      }
+    },
+
+    /* 4. Humidity chamber: frizz rises with humidity, the treated swatch stays smooth; run the clock; air-dry */
+    humidity(st, ex, done) {
+      const L = [70, 82, 94, 106, 118, 130], R = [190, 202, 214, 226, 238, 250];
+      st.innerHTML = `<svg viewBox="0 0 320 210" class="lsvg" aria-label="Humidity chamber with two swatches">
+          <rect x="20" y="10" width="280" height="170" rx="18" class="glass"/><rect x="20" y="10" width="280" height="22" rx="10" class="eq"/>
+          <g id="hDrops"></g>
+          ${L.map((x, k) => `<path d="${strandD(x, 40, 160, 0, 0, k)}" class="hair" id="hL${k}"/>`).join("")}
+          ${R.map((x, k) => `<path d="${strandD(x, 40, 160, 0, 0, k)}" class="hair" id="hR${k}"/>`).join("")}
+          <text x="100" y="200" class="lbl">Untreated</text><text x="220" y="200" class="lbl">${h_esc(shortP(ex.product))}</text></svg>
+        <div class="lmeters">${gaugeHtml("gH", "Hours smooth", "0 h", (ex.dial || 72) + " h")}</div>
+        <p class="lstat">Step 1: turn up the humidity.</p>
+        <label class="lslide"><span class="eyebrow">Humidity <b id="hV">20%</b></span><input type="range" min="20" max="100" value="20" id="hS"></label>
+        <div class="lctl" id="hCtl"></div>`;
+      setGauge(st, "gH", 0, "0 h");
+      let ran = false, dried = false;
+      st.querySelector("#hS").addEventListener("input", e => {
+        const v = +e.target.value; st.querySelector("#hV").textContent = v + "%";
+        L.forEach((x, k) => st.querySelector(`#hL${k}`).setAttribute("d", strandD(x, 40, 160, (v - 20) / 80 * 9, 0, k + 1)));
+        st.querySelector("#hDrops").innerHTML = Array.from({ length: Math.round((v - 20) / 4) }, (_, k) => `<circle cx="${34 + (k * 53) % 252}" cy="${42 + (k * 31) % 126}" r="1.8" class="vapour"/>`).join("");
+        if (v >= 85 && !st.querySelector("#hRun") && !ran) {
+          status(st, "Humid air gets into the raised cuticle and the untreated swatch frizzes. Step 2: run the clock.");
+          st.querySelector("#hCtl").innerHTML = btn("hRun", `Run ${ex.dial || 72} hours`); st.querySelector("#hRun").onclick = run;
+        }
+      });
+      async function run(e) {
+        e.target.disabled = true; st.querySelector("#hS").disabled = true; const to = ex.dial || 72;
+        const val = st.querySelector("#gH .gval"); const t0 = performance.now();
+        await new Promise(res => { const f = t => { const k = Math.min(1, (t - t0) / 1600); setGauge(st, "gH", k, Math.round(k * to) + " h"); k < 1 ? requestAnimationFrame(f) : res(); }; requestAnimationFrame(f); });
+        ran = true; val.textContent = to + " h";
+        status(st, `Still smooth after ${to} hours. Step 3: what about air-drying, no heat?`);
+        st.querySelector("#hCtl").innerHTML = btn("hAir", "Air-dry, no heat"); st.querySelector("#hAir").onclick = air;
+      }
+      async function air(e) {
+        e.target.disabled = true; if (dried) return; dried = true;
+        R.forEach((x, k) => st.querySelector(`#hR${k}`).setAttribute("d", strandD(x, 40, 160, 0, 6, 0)));
+        status(st, "A defined air-dried style, without weighing hair down."); st.querySelector("#hCtl").innerHTML = ""; await sleep(500); done();
+      }
+    },
+
+    /* 5. Shine & heat bench: tap drops, measure shine, then the iron temperature up to 232 °C */
+    shine(st, ex, done) {
+      st.innerHTML = `<svg viewBox="0 0 320 200" class="lsvg" aria-label="Lamp, bleached swatch, oil bottle and flat iron">
+          <g><path d="M30 10 L70 10 L80 34 L20 34 Z" class="eq"/><polygon points="24,36 76,36 150,120 40,120" class="beam" id="shBeam"/></g>
+          <rect x="30" y="118" width="170" height="26" rx="12" class="swatch" id="shSw"/>
+          <rect x="44" y="124" width="0" height="5" rx="2.5" class="gleam" id="shG"/>
+          <g id="shBottle" class="bottle"><rect x="238" y="70" width="40" height="64" rx="8" class="eq2"/><rect x="250" y="56" width="16" height="14" rx="3" class="eq2"/><text x="258" y="106" class="lbl light">No.7</text></g>
+          <g id="shDrops"></g>
+          <g id="shIron" opacity="0"><rect x="20" y="96" width="190" height="16" rx="6" class="iron"/><rect x="20" y="150" width="190" height="16" rx="6" class="iron"/></g>
+          <text x="115" y="190" class="lbl" id="shT"></text></svg>
+        <div class="lmeters">${gaugeHtml("gSh", "Shine meter", "dull", "shiny")}</div>
+        <p class="lstat">Step 1: turn the bottle upside down.</p>
+        <div class="lctl" id="shCtl">${btn("shFlip", "Turn upside down")}</div>`;
+      setGauge(st, "gSh", .15, "Dull");
+      const ctl = st.querySelector("#shCtl"); let drops = 0;
+      ctl.addEventListener("click", async e => {
+        const b = e.target.closest("button"); if (!b || b.disabled) return;
+        if (b.id === "shFlip") { st.querySelector("#shBottle").classList.add("flip"); status(st, "Step 2: tap the bottom of the bottle for a metered drop. 2–3 drops."); ctl.innerHTML = btn("shTap", "Tap"); }
+        else if (b.id === "shTap") {
+          drops++; st.querySelector("#shDrops").insertAdjacentHTML("beforeend", `<circle cx="${258 - drops * 4}" cy="150" r="4" class="drop fall2"/>`);
+          await sleep(350); st.querySelector("#shG").setAttribute("width", 40 * drops); setGauge(st, "gSh", .15 + drops * .22, "Shinier");
+          status(st, `${drops} drop${drops > 1 ? "s" : ""}.${drops === 2 ? " Enough for most hair; one more for longer, thicker hair." : ""}`);
+          if (drops === 2) ctl.insertAdjacentHTML("beforeend", btn("shM", "Measure shine", true));
+          if (drops >= 3) b.disabled = true;
+        } else if (b.id === "shM") {
+          ctl.innerHTML = ""; st.querySelector("#shG").setAttribute("width", 140); setGauge(st, "gSh", .95, "");
+          const v = st.querySelector("#gSh .gval");
+          if (ex.dial > 0) await countUp(v, ex.dial, n => "+" + n + "%"); else v.textContent = "Shinier";
+          status(st, ex.dial > 0 ? `<b class="lbig">+${ex.dial}%</b> shine on bleached hair. Step 3: heat it up.` : "Visibly shinier. Step 3: heat it up.");
+          st.querySelector("#shIron").setAttribute("opacity", "1");
+          ctl.innerHTML = `<label class="lslide"><span class="eyebrow">Iron temperature <b id="shV">120 °C</b></span><input type="range" min="120" max="232" value="120" id="shS"></label>`;
+          st.querySelector("#shS").addEventListener("input", async ev => {
+            const t = +ev.target.value; st.querySelector("#shV").textContent = t + " °C"; st.querySelector("#shT").textContent = t + " °C";
+            st.querySelectorAll(".iron").forEach(i => i.style.fill = `rgb(${Math.round(60 + (t - 120) / 112 * 157)},${Math.round(60 - (t - 120) / 112 * 35)},${Math.round(60 - (t - 120) / 112 * 28)})`);
+            if (t >= 232 && !ev.target.disabled) { ev.target.disabled = true; st.querySelector("#shT").textContent = "Protected up to 232 °C"; status(st, "Heat protection up to 232 °C. The swatch stays protected."); await sleep(500); done(); }
+          });
+        }
+      });
+    },
+
+    /* 6. Shake. Spritz. Shine.: mix the two phases, spritz a dry style, run 96 hours, then sort which oil when */
+    mist(st, ex, done) {
+      st.innerHTML = `<svg viewBox="0 0 320 200" class="lsvg" aria-label="A two-phase mist bottle and a styled swatch">
+          <g id="mB" class="bottle"><rect x="40" y="56" width="56" height="120" rx="12" class="glass"/><rect x="58" y="34" width="20" height="22" rx="3" class="eq"/><rect x="50" y="26" width="36" height="10" rx="3" class="eq"/>
+            <rect x="44" y="70" width="48" height="44" rx="6" class="oil" id="mOil"/><rect x="44" y="114" width="48" height="58" rx="6" class="serum" id="mSer"/><rect x="44" y="70" width="48" height="102" rx="6" class="mixed" id="mMix" opacity="0"/>
+            <text x="68" y="190" class="lbl">oil + serum</text></g>
+          <g id="mSpray"></g>
+          ${[0, 1, 2, 3, 4].map(k => `<path d="${strandD(200 + k * 16, 40, 170, 0, 5, 1)}" class="hair" id="mh${k}"/>`).join("")}
+          <rect x="196" y="40" width="78" height="130" rx="10" class="sheen" id="mSheen" opacity="0"/>
+          <text x="236" y="190" class="lbl">dry, styled hair</text></svg>
+        <div class="lmeters">${gaugeHtml("gM1", "Shine", "dull", "shiny")}${gaugeHtml("gM2", "Hydration", "dry", "hydrated")}</div>
+        <p class="lstat">Step 1: two phases, sitting apart. Shake it (tap 5 times).</p>
+        <div class="lctl" id="mCtl">${btn("mShake", "Shake")}</div>`;
+      setGauge(st, "gM1", .2, "Dull"); setGauge(st, "gM2", .25, "Dry");
+      const ctl = st.querySelector("#mCtl"); let shakes = 0, sprays = 0;
+      ctl.addEventListener("click", async e => {
+        const b = e.target.closest("button"); if (!b || b.disabled) return;
+        if (b.id === "mShake") {
+          shakes++; const bt = st.querySelector("#mB"); bt.classList.remove("shake"); void bt.getBBox(); bt.classList.add("shake");
+          st.querySelector("#mMix").setAttribute("opacity", Math.min(1, shakes / 5));
+          if (shakes >= 5) { status(st, "Shaken: the repair serum and the shine oils are combined. Step 2: spritz 2–4 times on dry hair."); ctl.innerHTML = btn("mSp", "Spritz"); }
+          else status(st, `Shaking… ${shakes} of 5`);
+        } else if (b.id === "mSp") {
+          sprays++; const g = st.querySelector("#mSpray");
+          g.innerHTML = Array.from({ length: 22 }, (_, k) => `<circle cx="100" cy="44" r="${1 + (k % 3) * .7}" class="mist" style="--dx:${100 + rnd() * 70}px;--dy:${-10 + rnd() * 120}px;animation-delay:${k * .02}s"/>`).join("");
+          st.querySelector("#mSheen").setAttribute("opacity", Math.min(.55, sprays * .16));
+          setGauge(st, "gM1", .2 + Math.min(4, sprays) * .19, "Shinier"); setGauge(st, "gM2", .25 + Math.min(4, sprays) * .17, "Hydrating");
+          status(st, `${sprays} spritz${sprays > 1 ? "es" : ""}. The style keeps its shape: zero weight.`);
+          if (sprays === 2) ctl.insertAdjacentHTML("beforeend", btn("mRun", `Run ${ex.dial || 96} hours`, true));
+          if (sprays >= 4) b.disabled = true;
+        } else if (b.id === "mRun") {
+          ctl.innerHTML = ""; const to = ex.dial || 96, t0 = performance.now();
+          await new Promise(res => { const f = t => { const k = Math.min(1, (t - t0) / 1500); st.querySelector("#gM1 .gval").textContent = st.querySelector("#gM2 .gval").textContent = Math.round(k * to) + " h"; k < 1 ? requestAnimationFrame(f) : res(); }; requestAnimationFrame(f); });
+          setGauge(st, "gM1", .93); setGauge(st, "gM2", .93);
+          status(st, `Still shining and hydrated after ${to} hours. Step 3: which one, when?`);
+          const opts = `<span class="sortb"><button class="btn sm ghost" type="button" data-o="o7">No.7 Bonding Oil</button><button class="btn sm ghost" type="button" data-o="oM">Shine Mist</button></span>`;
+          ctl.innerHTML = `<div class="sort"><div class="sortq" data-a="o7"><b>Damp hair, before heat styling</b>${opts}</div><div class="sortq" data-a="oM"><b>Dry hair: finish or refresh between washes</b>${opts}</div></div>`;
+          let right = 0;
+          ctl.querySelectorAll(".sortq").forEach(q => q.addEventListener("click", async ev => {
+            const c = ev.target.closest("button"); if (!c || q.classList.contains("ok")) return;
+            if (c.dataset.o === q.dataset.a) { q.classList.add("ok"); c.classList.remove("ghost"); right++; if (right === 2) { status(st, "Right: No.7 Bonding Oil before styling, Shine Mist to finish and refresh."); await sleep(400); done(); } }
+            else { c.classList.add("nope"); setTimeout(() => c.classList.remove("nope"), 600); }
+          }));
+        }
+      });
+    }
+  };
+  let h_esc = s => s;
+  const shortP = p => (String(p).match(/^No\.\S+( Plus)?/) || [p])[0];
+
+  const lab = {
+    title: "Bond Lab",
+    async render(el, h) {
+      h_esc = h.esc;
+      const j = await h.json("data/lab.json"); if (!j) return h.failed(el);
+      const list = j.experiments || [];
+      const home = () => {
+        const d = labDone(), n = list.filter(x => d.has(x.id)).length, all = n === list.length && list.length > 0;
+        el.innerHTML = `<section class="card lhero"><span class="eyebrow">The Lab · OLAPLEX SA</span>
+            <p>${list.length} quick experiments, about 2 minutes each. Finish them all to unlock the OLAPLEX Bond Lab certificate quiz.</p>
+            <div class="lprog"><span class="eyebrow">Your progress</span><div class="lcount"><b>${n} of ${list.length}</b> experiments done</div><div class="meter" aria-hidden="true"><i class="m-prof" style="width:${list.length ? n / list.length * 100 : 0}%"></i></div></div></section>
+          <ul class="cards lexps">${list.map((x, i) => `<li><button type="button" class="card lexp${d.has(x.id) ? " done" : ""}" data-i="${i}">
+              <span class="spec">Specimen ${h.esc(x.specimen || String(i + 1).padStart(2, "0"))}</span>${pic(x.image, "", "pic")}
+              <span class="grow"><b>${h.esc(x.title)}</b><span class="muted small">${h.esc(x.product)}</span></span>
+              <span class="lgo eyebrow">${d.has(x.id) ? "Done ✓" : "Start ›"}</span></button></li>`).join("")}</ul>
+          <section class="card lquiz${all ? "" : " locked"}"><span class="eyebrow">${all ? "Unlocked" : "Locked"}</span><b>Certificate quiz</b>
+            <p class="muted small">${all ? "Well done! The quiz and your OLAPLEX Bond Lab certificate are coming soon." : `Unlocks when all ${list.length} experiments are done.`}</p></section>
+          ${n ? `<p class="small"><button type="button" class="linkbtn" id="lClear">Clear my progress</button></p>` : ""}
+          <p class="muted small">Your progress is kept on this phone only. Nothing is sent.</p>${updated(j)}`;
+        el.querySelector(".lexps").addEventListener("click", e => { const b = e.target.closest("[data-i]"); if (b) open(+b.dataset.i); });
+        const c = el.querySelector("#lClear"); if (c) c.onclick = () => { labSave(new Set()); home(); h.toast("Progress cleared."); };
+        scrollTo(0, 0);
+      };
+      const open = i => {
+        const x = list[i], run = LAB[x.type]; if (!run) return h.toast("This experiment is coming soon.");
+        el.innerHTML = `<p><button type="button" class="linkbtn" id="lBack">‹ All experiments</button></p>
+          <section class="card lexpv"><div class="lhead"><span class="spec">Specimen ${h.esc(x.specimen || String(i + 1).padStart(2, "0"))}</span>${pic(x.image, "", "pic")}</div>
+            <h2>${h.esc(x.title)}</h2><p class="muted small">${h.esc(x.product)}</p>
+            <div class="lnote"><span class="eyebrow">What we're testing</span><p>${h.esc(x.testing)}</p></div>
+            <div class="lstage" id="lStage"></div>
+            <p class="muted small">Simplified illustration for training. Figures are OLAPLEX's published claims.</p></section>
+          <div id="lRes"></div>`;
+        el.querySelector("#lBack").onclick = home;
+        run(el.querySelector("#lStage"), x, () => {
+          const d = labDone(); d.add(x.id); labSave(d);
+          const next = list.findIndex((y, k) => k > i && !d.has(y.id)), nx = next >= 0 ? next : list.findIndex(y => !d.has(y.id));
+          el.querySelector("#lRes").innerHTML = `<section class="card lres"><span class="eyebrow">Result</span><p class="lresult">${h.esc(x.result)}</p>${x.foot ? `<p class="muted small">${h.esc(x.foot)}</p>` : ""}</section>
+            <section class="card"><span class="eyebrow">Key takeaway</span><p>${h.esc(x.takeaway)}</p></section>
+            <section class="card dark lsell"><span class="eyebrow">How to sell it</span><p>${h.esc(x.sell)}</p></section>
+            <div class="acts">${nx >= 0 ? `<button class="btn" type="button" id="lNext">Next experiment ›</button>` : ""}<button class="btn ghost" type="button" id="lHome">Back to the Lab</button></div>`;
+          if (nx >= 0) el.querySelector("#lNext").onclick = () => open(nx);
+          el.querySelector("#lHome").onclick = home;
+          el.querySelector("#lRes").scrollIntoView({ behavior: "smooth", block: "start" });
+          if (nx < 0) h.toast("All experiments done! The certificate quiz is unlocked.");
+        });
+        scrollTo(0, 0);
+      };
+      home();
+    }
+  };
+
+  return { "bond-lab": lab, "marketing-plan": marketing, "launch-plan": launch, "profitability": profit, "consultation": consult,"flex": flex,"out-of-stocks": stock, "product-guide": guide, "bond-games": games, "event-dates": events, "order-form": order, "pos": pos };
 })();
