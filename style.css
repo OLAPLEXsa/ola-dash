@@ -422,3 +422,5 @@ fieldset.field legend{padding:0;margin-bottom:6px}
 .tsal{background:var(--white);border-radius:var(--r);padding:14px 16px}.tsal summary{cursor:pointer;display:flex;flex-direction:column;gap:2px}
 .twin{background:#FBE9EA;border-left:4px solid var(--red);border-radius:10px;padding:10px 12px;margin:10px 0}.twin p{margin:4px 0}
 .tl{margin:4px 0 10px;padding-left:18px;font-size:.875rem}.tl li{margin:2px 0}
+.ttg{display:grid;grid-template-columns:1fr auto auto;gap:4px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.ttg div{display:flex;flex-direction:column;gap:2px}
+.ttg .ttu{font-size:1.25rem;min-width:28px;text-align:right}.ttg.muted .ttu{display:none}.tsal .ttg:first-of-type{margin-top:8px}
