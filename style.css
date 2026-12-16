@@ -389,3 +389,20 @@ fieldset.field legend{padding:0;margin-bottom:6px}
 .cwho{font-family:var(--mono);font-size:.6875rem;color:var(--dark)}.capp{font-family:var(--mono);font-size:.625rem;text-transform:uppercase;letter-spacing:.06em;color:var(--red)}
 .cadd{margin-top:8px}.cadd summary{cursor:pointer;list-style:none}.cadd[open] summary{margin-bottom:8px}
 .red{color:var(--red)}
+/* New Launches (Stage 10) */
+.lgrid{display:grid;gap:12px}@media(min-width:700px){.lgrid{grid-template-columns:1fr 1fr}}
+.lbig{border:0;padding:0;overflow:hidden;text-align:left;font:inherit;color:inherit;cursor:pointer;display:flex;flex-direction:column}
+.lhero{width:100%;aspect-ratio:16/10;object-fit:cover;background:var(--pale)}.lhero.lno{object-fit:contain;padding:22% 0;opacity:.9}
+.lbody{display:flex;flex-direction:column;gap:6px;padding:14px 16px 16px}.lbody b{font-size:1.25rem}
+.lpasth,.lsech{font-size:1rem;margin:22px 0 10px}
+.lsmall{border:0;display:flex;align-items:center;gap:12px;width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer}.lsmall .grow{display:flex;flex-direction:column;gap:2px}
+.lthumb{width:56px;height:56px;border-radius:12px;object-fit:cover;background:var(--pale);flex:none}
+.lhead .lheroimg{width:100%;max-height:340px;object-fit:cover;border-radius:12px;margin:0 0 12px;background:var(--pale)}.lhead h2{margin:8px 0 6px}
+#lCal{margin:12px 0}
+.lcards{display:grid;gap:10px}@media(min-width:700px){.lcards{grid-template-columns:1fr 1fr}.lcard.wide{grid-column:1/-1}}
+.lcard{background:var(--white);border-radius:var(--r);padding:16px;display:flex;flex-direction:column;gap:4px}.lcard h3{font-size:1rem;margin:0}
+.lcard .acts{margin-top:10px}
+.lcard.soon{background:var(--pale);color:var(--dark)}.lcard.soon h3{color:var(--dark)}
+.limgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;margin-top:6px}.limgs img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:var(--pale);display:block}
+.lwa{white-space:pre-wrap;background:var(--grey);border-radius:12px;padding:12px;font-size:.9375rem;margin-top:6px;max-height:320px;overflow:auto}
+.lvid{width:100%;border-radius:12px;background:#000;margin-top:6px}
