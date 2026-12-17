@@ -897,7 +897,7 @@ window.SECTIONS = (function () {
 
   /* ---------- 12. Quarterly Marketing Plan ----------
      marketing.json (built at publish): this quarter and the next (Mar-May, Jun-Aug, Sep-Nov, Dec-Feb), only rows the team marks for salons,
-     salon dates only (never retailer dates or exclusivity). Stock watch = live stock.json, this quarter only. */
+     salon dates only. Stock watch = live stock.json, this quarter only. */
   const MON3 = MONTHS.map(m => m.slice(0, 3));
   const range = (a, b) => {
     const s = parse(a), e = parse(b); if (!s) return "";

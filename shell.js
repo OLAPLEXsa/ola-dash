@@ -1,9 +1,10 @@
 /* OLAPLEX SA dashboards: shared shell. Each site sets window.SITE (and optionally window.SECTIONS) before loading this file.
    A tile with an id that has a section in window.SECTIONS opens it at #id; other tiles say "Coming soon". */
 (function () {
-  const S = window.SITE, SEC = window.SECTIONS || {}, $ = (q, el) => (el || document).querySelector(q);
+  const S = window.SITE, $ = (q, el) => (el || document).querySelector(q);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const live = t => t.id && SEC[t.id];
+  let SEC = window.SECTIONS || null;   // null until sections.js has loaded (the home screen does not wait for it)
+  const live = t => t.id && (SEC ? SEC[t.id] : true);
 
   function toast(msg) {
     const old = $(".toast"); if (old) old.remove();
@@ -45,7 +46,7 @@
             <h1>${S.title}</h1>
             <p class="lead">${esc(S.lead)}</p>
           </div>
-          <div class="vid"><video id="hero" muted loop playsinline preload="metadata" aria-label="OLAPLEX Lab film"><source src="landing.mp4" type="video/mp4"></video></div>
+          <div class="vid"><video id="hero" muted loop playsinline preload="none" poster="landing.jpg" aria-label="OLAPLEX Lab film"><source src="landing.mp4" type="video/mp4"></video></div>
         </section>
         <div class="grid">${S.tiles.map((t, i) => `
           <button class="tile${live(t) ? " live" : ""}" type="button" data-i="${i}">
@@ -62,7 +63,7 @@
       if (live(t)) { fromHome = true; location.hash = t.id; } else toast(t.title + " is coming soon.");
     });
     const v = $("#hero");
-    if (v && !matchMedia("(prefers-reduced-motion: reduce)").matches) { v.autoplay = true; const p = v.play(); if (p && p.catch) p.catch(() => {}); }
+    if (v && !slow() && !matchMedia("(prefers-reduced-motion: reduce)").matches) { v.autoplay = true; const p = v.play(); if (p && p.catch) p.catch(() => {}); }
     if (lastTile != null) { const b = $(`.tile[data-i="${lastTile}"]`); if (b) { b.scrollIntoView({ block: "center" }); b.focus({ preventScroll: true }); } }
   }
 
@@ -85,13 +86,17 @@
 
   function route() {
     const id = decodeURIComponent(location.hash.slice(1));
+    if (id && !SEC) { $("#app").innerHTML = `<main class="wrap"><p class="muted loading" style="padding-top:40px">Loading…</p></main>`; return; }   // tile code still on its way
     if (id && SEC[id]) section(id); else { home(); fromHome = false; }
   }
+
+  /* slow signal or Data Saver: show the still picture, never make anyone wait for the film */
+  function slow() { const c = navigator.connection; return !!(c && (c.saveData || /(^|-)(2g|3g)$/.test(c.effectiveType || ""))); }
 
   /* the OLAPLEX Lab film greets people once per visit, same as Bond Rewards */
   function splash() {
     try { if (sessionStorage.getItem(S.key + "_splash")) return; sessionStorage.setItem(S.key + "_splash", "1"); } catch (e) {}
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches || slow()) return;
     if (location.hash.length > 1) return;   // opened straight into a section: skip the film
     const o = document.createElement("div"); o.className = "splash"; o.setAttribute("role", "dialog"); o.setAttribute("aria-label", "OLAPLEX Lab film");
     o.innerHTML = `<video muted playsinline autoplay preload="auto"><source src="landing.mp4" type="video/mp4"></video>
@@ -101,11 +106,16 @@
     const v = $("video", o); v.addEventListener("ended", done); v.addEventListener("error", done);
     const p = v.play(); if (p && p.catch) p.catch(() => {});
     $("[data-skip]", o).onclick = done;
-    setTimeout(() => { if (v.readyState < 2) done(); }, 4000);   // weak signal: don't make anyone wait
+    setTimeout(() => { if (v.readyState < 2) done(); }, 1500);   // weak signal: don't make anyone wait
     setTimeout(done, 9000);
   }
 
   addEventListener("hashchange", route);
   route(); splash();
+  if (!SEC) {   /* speed: the tiles' code loads behind the home screen; route again once it is here */
+    const s = document.createElement("script"); s.src = "sections.js";
+    s.onload = s.onerror = () => { SEC = window.SECTIONS || {}; if (location.hash.length > 1) route(); else document.querySelectorAll(".tile").forEach(b => { const t = S.tiles[+b.dataset.i]; if (!live(t)) { b.classList.remove("live"); b.querySelector(".soon span").textContent = "Coming soon"; } }); };
+    document.head.appendChild(s);
+  }
   if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 })();
